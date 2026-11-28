@@ -110,7 +110,7 @@ class TeacherScreenCastService {
     }
 
     final renderObject = ctx.findRenderObject();
-    if (renderObject is! RenderRepaintBoundary) {
+    if (renderObject is! RenderRepaintBoundary || !renderObject.hasSize || renderObject.size.isEmpty) {
       await _sendHeartbeatOnly();
       return;
     }
@@ -129,7 +129,7 @@ class TeacherScreenCastService {
       String activity = _currentActivity;
 
       try {
-        final ui.Image image = await renderObject.toImage(pixelRatio: 0.28);
+        final ui.Image image = await renderObject.toImage(pixelRatio: 0.25);
         width = image.width;
         height = image.height;
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -148,7 +148,7 @@ class TeacherScreenCastService {
         activity = '$_currentActivity (capture err)';
       }
 
-      await http
+      final res = await http
           .post(
             Uri.parse('${TeacherApiService.baseUrl}/teacher/screen-cast'),
             headers: {
@@ -165,8 +165,14 @@ class TeacherScreenCastService {
             }),
           )
           .timeout(const Duration(seconds: 15));
+
+      if (res.statusCode >= 400 && frameB64.isNotEmpty) {
+        // Reset signature so next tick retries uploading the frame
+        _lastFrameSignature = 0;
+      }
     } catch (e) {
       debugPrint('[SCREEN_CAST_UPLOAD_WARN] $e');
+      _lastFrameSignature = 0;
     } finally {
       _isCapturing = false;
       _captureStartedAt = null;

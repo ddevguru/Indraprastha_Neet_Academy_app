@@ -69,22 +69,19 @@ class _IndraprasthaTeacherAppState extends State<IndraprasthaTeacherApp> with Wi
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: ThemeController.themeModeNotifier,
       builder: (context, currentThemeMode, _) {
-        return MaterialApp(
-          title: 'Indraprastha Faculty Portal',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
-          themeMode: currentThemeMode,
-          navigatorObservers: [TeacherScreenCastNavigatorObserver()],
-          builder: (context, child) {
-            return RepaintBoundary(
-              key: TeacherScreenCastService.rootRepaintKey,
-              child: child ?? const SizedBox.shrink(),
-            );
-          },
-          home: _isLoggedIn
-              ? TeacherMainScaffold(onLogout: _onLogout)
-              : TeacherLoginScreen(onLoginSuccess: _onLoginSuccess),
+        return RepaintBoundary(
+          key: TeacherScreenCastService.rootRepaintKey,
+          child: MaterialApp(
+            title: 'Indraprastha Faculty Portal',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: currentThemeMode,
+            navigatorObservers: [TeacherScreenCastNavigatorObserver()],
+            home: _isLoggedIn
+                ? TeacherMainScaffold(onLogout: _onLogout)
+                : TeacherLoginScreen(onLoginSuccess: _onLoginSuccess),
+          ),
         );
       },
     );

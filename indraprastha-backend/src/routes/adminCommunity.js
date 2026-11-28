@@ -730,7 +730,7 @@ router.get('/teachers/live-screens', async (_req, res) => {
       const updatedAt = useMem ? mem.updatedAt : r.updated_at;
       const appState = useMem ? mem.appState : (r.app_state || 'offline');
       const ageSec = updatedAt ? (nowMs - new Date(updatedAt).getTime()) / 1000 : 999999;
-      const isLive = ageSec <= 15 && appState === 'active';
+      const isLive = ageSec <= 25 && appState === 'active';
 
       return {
         teacherId: r.teacher_id,
@@ -800,7 +800,7 @@ router.get('/teachers/:teacherId/live-screen', async (req, res) => {
         frameWidth: useMem ? mem.frameWidth : (r.frame_width || 0),
         frameHeight: useMem ? mem.frameHeight : (r.frame_height || 0),
         appState,
-        isLive: ageSec <= 15 && appState === 'active',
+        isLive: ageSec <= 25 && appState === 'active',
         secondsAgo: Math.max(0, Math.round(ageSec)),
         updatedAt,
       },
