@@ -66,11 +66,15 @@ class AdminCommunityService {
   static Future<void> updateTeacher(
     int teacherId, {
     String? displayName,
+    String? email,
+    String? teacherCode,
     bool? isActive,
     String? password,
   }) async {
     final body = <String, dynamic>{};
     if (displayName != null) body['displayName'] = displayName;
+    if (email != null) body['email'] = email;
+    if (teacherCode != null) body['teacherCode'] = teacherCode;
     if (isActive != null) body['isActive'] = isActive;
     if (password != null && password.isNotEmpty) body['password'] = password;
 
@@ -80,8 +84,27 @@ class AdminCommunityService {
       body: jsonEncode(body),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      final err = jsonDecode(res.body);
-      throw Exception(err['error'] ?? 'Failed to update teacher');
+      String msg = 'Failed to update teacher';
+      try {
+        final err = jsonDecode(res.body);
+        msg = err['error']?.toString() ?? msg;
+      } catch (_) {}
+      throw Exception(msg);
+    }
+  }
+
+  static Future<void> deleteTeacher(int teacherId) async {
+    final res = await http.delete(
+      Uri.parse('$baseUrl/admin/teachers/$teacherId'),
+      headers: await _headers(),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      String msg = 'Failed to delete teacher';
+      try {
+        final err = jsonDecode(res.body);
+        msg = err['error']?.toString() ?? msg;
+      } catch (_) {}
+      throw Exception(msg);
     }
   }
 

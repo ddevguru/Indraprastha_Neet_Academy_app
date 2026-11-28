@@ -172,7 +172,7 @@ router.post('/teachers', async (req, res) => {
 router.patch('/teachers/:id', async (req, res) => {
   try {
     const teacherId = parseInt(req.params.id, 10);
-    const { displayName, phone, isActive, password } = req.body;
+    const { displayName, email, teacherCode, phone, isActive, password } = req.body;
 
     const updates = [];
     const params = [teacherId];
@@ -180,6 +180,14 @@ router.patch('/teachers/:id', async (req, res) => {
     if (displayName !== undefined) {
       params.push(displayName.trim());
       updates.push(`display_name = $${params.length}`);
+    }
+    if (email !== undefined && String(email).trim()) {
+      params.push(String(email).trim().toLowerCase());
+      updates.push(`email = $${params.length}`);
+    }
+    if (teacherCode !== undefined && String(teacherCode).trim()) {
+      params.push(String(teacherCode).trim());
+      updates.push(`teacher_code = $${params.length}`);
     }
     if (phone !== undefined) {
       params.push(phone.trim());
@@ -216,7 +224,50 @@ router.patch('/teachers/:id', async (req, res) => {
     res.json({ success: true, teacher: rows[0] });
   } catch (err) {
     console.error('[ADMIN_UPDATE_TEACHER_ERROR]', err);
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Email or Teacher Code already exists' });
+    }
     res.status(500).json({ error: 'Failed to update teacher' });
+  }
+});
+
+/**
+ * DELETE /api/admin/teachers/:id
+ * Delete teacher account and detach assigned doubts cleanly
+ */
+router.delete('/teachers/:id', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const teacherId = parseInt(req.params.id, 10);
+    if (!teacherId) {
+      return res.status(400).json({ error: 'Invalid teacher id' });
+    }
+
+    await client.query('BEGIN');
+    await client.query(
+      'UPDATE doubts SET assigned_teacher_id = NULL WHERE assigned_teacher_id = $1',
+      [teacherId]
+    );
+    await client.query('DELETE FROM teacher_subject_assignments WHERE teacher_id = $1', [teacherId]);
+    await client.query('DELETE FROM teacher_live_screens WHERE teacher_id = $1', [teacherId]);
+
+    const delRes = await client.query(
+      'DELETE FROM teacher_profiles WHERE id = $1 RETURNING id, display_name',
+      [teacherId]
+    );
+    if (delRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Teacher not found' });
+    }
+
+    await client.query('COMMIT');
+    res.json({ success: true, deletedTeacher: delRes.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[ADMIN_DELETE_TEACHER_ERROR]', err);
+    res.status(500).json({ error: 'Failed to delete teacher' });
+  } finally {
+    client.release();
   }
 });
 

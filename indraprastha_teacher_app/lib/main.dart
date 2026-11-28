@@ -103,6 +103,13 @@ class _TeacherMainScaffoldState extends State<TeacherMainScaffold> {
   int _currentIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    TeacherScreenCastService.updateScreen('Dashboard', 'Active in Faculty Portal');
+    TeacherScreenCastService.start();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screens = [

@@ -379,6 +379,203 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
     }
   }
 
+  Future<void> _showEditTeacherDialog(Map<String, dynamic> teacher) async {
+    final id = teacher['id'] as int;
+    final nameCtrl = TextEditingController(text: teacher['display_name']?.toString() ?? '');
+    final emailCtrl = TextEditingController(text: teacher['email']?.toString() ?? '');
+    final codeCtrl = TextEditingController(text: teacher['teacher_code']?.toString() ?? '');
+    final passwordCtrl = TextEditingController();
+    bool isActive = teacher['is_active'] == true;
+    bool busy = false;
+    String? dialogError;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Edit Faculty Teacher'),
+              content: SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (dialogError != null)
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            dialogError!,
+                            style: const TextStyle(color: Colors.red, fontSize: 12),
+                          ),
+                        ),
+                      TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Faculty Full Name *',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email Address *',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: codeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Teacher Code *',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: passwordCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'New Password (optional, min 6 chars)',
+                          prefixIcon: Icon(Icons.lock_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Account Active'),
+                        value: isActive,
+                        onChanged: (v) => setDialogState(() => isActive = v),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(120, 42),
+                    backgroundColor: const Color(0xFF002350),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final name = nameCtrl.text.trim();
+                          final email = emailCtrl.text.trim();
+                          final code = codeCtrl.text.trim();
+                          final pwd = passwordCtrl.text.trim();
+                          if (name.isEmpty || email.isEmpty) {
+                            setDialogState(() => dialogError = 'Name and Email are required');
+                            return;
+                          }
+                          if (pwd.isNotEmpty && pwd.length < 6) {
+                            setDialogState(() => dialogError = 'Password must be at least 6 characters');
+                            return;
+                          }
+                          setDialogState(() {
+                            busy = true;
+                            dialogError = null;
+                          });
+                          try {
+                            await AdminCommunityService.updateTeacher(
+                              id,
+                              displayName: name,
+                              email: email,
+                              teacherCode: code,
+                              isActive: isActive,
+                              password: pwd.isNotEmpty ? pwd : null,
+                            );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            _loadTeachers();
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Teacher updated successfully'),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() {
+                              busy = false;
+                              dialogError = e.toString().replaceFirst('Exception: ', '');
+                            });
+                          }
+                        },
+                  child: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Save Changes'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmDeleteTeacher(int teacherId, String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Teacher?'),
+        content: Text(
+          'Kya aap "$name" ko permanently delete karna chahte ho? Unki assigned doubts unassigned ho jayengi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(100, 40),
+              backgroundColor: Colors.red,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await AdminCommunityService.deleteTeacher(teacherId);
+      _loadTeachers();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Teacher "$name" deleted'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -458,6 +655,7 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
                     ),
                     const SizedBox(width: 12),
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
                           icon: const Icon(Icons.refresh),
@@ -469,7 +667,10 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
                           icon: const Icon(Icons.person_add_alt_1),
                           label: const Text('Add Faculty Teacher'),
                           style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                             backgroundColor: const Color(0xFF002350),
+                            foregroundColor: Colors.white,
                           ),
                           onPressed: _showCreateTeacherDialog,
                         ),
@@ -607,6 +808,11 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
                                           ),
                                         ),
                                         IconButton(
+                                          icon: const Icon(Icons.edit_outlined, color: Colors.blue),
+                                          tooltip: 'Edit Teacher',
+                                          onPressed: () => _showEditTeacherDialog(teacher),
+                                        ),
+                                        IconButton(
                                           icon: const Icon(Icons.analytics_outlined),
                                           tooltip: 'View Performance',
                                           onPressed: () => _showPerformanceDialog(id, name),
@@ -614,10 +820,15 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
                                         IconButton(
                                           icon: Icon(
                                             isActive ? Icons.block : Icons.check_circle_outline,
-                                            color: isActive ? Colors.red : Colors.green,
+                                            color: isActive ? Colors.orange : Colors.green,
                                           ),
                                           tooltip: isActive ? 'Deactivate' : 'Activate',
                                           onPressed: () => _toggleTeacherActive(id, isActive),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                                          tooltip: 'Delete Teacher',
+                                          onPressed: () => _confirmDeleteTeacher(id, name),
                                         ),
                                       ],
                                     ),

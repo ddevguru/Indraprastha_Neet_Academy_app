@@ -38,11 +38,13 @@ class TeacherScreenCastService {
 
   static void start() {
     if (_timer != null) return;
+    // Send immediate heartbeat so Admin Panel immediately shows teacher LIVE
+    _sendHeartbeatOnly();
     _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
       _captureAndUpload();
     });
-    // Trigger initial capture right after first frame
-    Future.delayed(const Duration(milliseconds: 600), _captureAndUpload);
+    // Trigger initial frame capture right after first frame paints
+    Future.delayed(const Duration(milliseconds: 500), _captureAndUpload);
   }
 
   static void stop() {
@@ -62,34 +64,73 @@ class TeacherScreenCastService {
     return sig;
   }
 
+  static Future<void> _sendHeartbeatOnly() async {
+    final token = TeacherApiService.token;
+    if (token == null || token.isEmpty) return;
+    try {
+      await http
+          .post(
+            Uri.parse('${TeacherApiService.baseUrl}/teacher/screen-cast'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'currentScreen': _currentScreen,
+              'currentActivity': _currentActivity,
+              'frameBase64': '',
+              'appState': 'active',
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
   static Future<void> _captureAndUpload() async {
     if (_isCapturing || !_isResumed) return;
     final token = TeacherApiService.token;
     if (token == null || token.isEmpty) return;
 
     final ctx = rootRepaintKey.currentContext;
-    if (ctx == null) return;
+    if (ctx == null) {
+      await _sendHeartbeatOnly();
+      return;
+    }
 
     final renderObject = ctx.findRenderObject();
-    if (renderObject is! RenderRepaintBoundary) return;
-    if (renderObject.debugNeedsPaint) return;
+    if (renderObject is! RenderRepaintBoundary) {
+      await _sendHeartbeatOnly();
+      return;
+    }
 
     _isCapturing = true;
     try {
-      final ui.Image image = await renderObject.toImage(pixelRatio: 0.4);
-      final width = image.width;
-      final height = image.height;
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-
-      if (byteData == null) return;
-      final bytes = byteData.buffer.asUint8List();
-      final sig = _computeQuickSignature(bytes);
+      // Wait for end of frame if boundary needs paint (prevents skipping frames!)
+      if (renderObject.debugNeedsPaint) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
 
       String frameB64 = '';
-      if (sig != _lastFrameSignature) {
-        _lastFrameSignature = sig;
-        frameB64 = base64Encode(bytes);
+      int width = 0;
+      int height = 0;
+
+      try {
+        final ui.Image image = await renderObject.toImage(pixelRatio: 0.35);
+        width = image.width;
+        height = image.height;
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+
+        if (byteData != null) {
+          final bytes = byteData.buffer.asUint8List();
+          final sig = _computeQuickSignature(bytes);
+          if (sig != _lastFrameSignature) {
+            _lastFrameSignature = sig;
+            frameB64 = base64Encode(bytes);
+          }
+        }
+      } catch (imgErr) {
+        debugPrint('[SCREEN_CAST_IMAGE_WARN] $imgErr');
       }
 
       await http
@@ -108,9 +149,9 @@ class TeacherScreenCastService {
               'appState': 'active',
             }),
           )
-          .timeout(const Duration(seconds: 4));
-    } catch (_) {
-      // Silent fail so casting never interrupts teacher workflow
+          .timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[SCREEN_CAST_UPLOAD_WARN] $e');
     } finally {
       _isCapturing = false;
     }
