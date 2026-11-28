@@ -495,59 +495,18 @@ router.post('/:communityId/messages', studentAuth, async (req, res) => {
 
 /**
  * PATCH /api/community/messages/:messageId
- * Edit student's own message
+ * Disabled: students & teachers cannot edit sent messages
  */
-router.patch('/messages/:messageId', studentAuth, async (req, res) => {
-  try {
-    const studentId = req.user.id;
-    const messageId = parseInt(req.params.messageId, 10);
-    const { textContent = '' } = req.body;
-
-    const result = await pool.query(
-      `UPDATE community_messages 
-       SET text_content = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $2 AND student_id = $3 AND deleted_at IS NULL
-       RETURNING *`,
-      [textContent, messageId, studentId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Message not found or not authorized' });
-    }
-
-    res.json({ success: true, message: result.rows[0] });
-  } catch (err) {
-    console.error('[EDIT_MESSAGE_ERROR]', err);
-    res.status(500).json({ error: 'Failed to edit message' });
-  }
+router.patch('/messages/:messageId', studentAuth, async (_req, res) => {
+  return res.status(403).json({ error: 'Editing messages is not allowed' });
 });
 
 /**
  * DELETE /api/community/messages/:messageId
- * Soft delete student's own message
+ * Disabled: students & teachers cannot delete sent messages
  */
-router.delete('/messages/:messageId', studentAuth, async (req, res) => {
-  try {
-    const studentId = req.user.id;
-    const messageId = parseInt(req.params.messageId, 10);
-
-    const result = await pool.query(
-      `UPDATE community_messages 
-       SET deleted_at = CURRENT_TIMESTAMP
-       WHERE id = $1 AND student_id = $2 AND deleted_at IS NULL
-       RETURNING id`,
-      [messageId, studentId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Message not found or not authorized' });
-    }
-
-    res.json({ success: true, messageId });
-  } catch (err) {
-    console.error('[DELETE_MESSAGE_ERROR]', err);
-    res.status(500).json({ error: 'Failed to delete message' });
-  }
+router.delete('/messages/:messageId', studentAuth, async (_req, res) => {
+  return res.status(403).json({ error: 'Deleting messages is not allowed' });
 });
 
 /**

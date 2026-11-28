@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 
 import 'teacher_api_service.dart';
@@ -15,6 +16,7 @@ class TeacherScreenCastService {
 
   static Timer? _timer;
   static bool _isCapturing = false;
+  static DateTime? _captureStartedAt;
   static bool _isResumed = true;
   static int _lastFrameSignature = 0;
   static String _currentScreen = 'Dashboard';
@@ -31,25 +33,29 @@ class TeacherScreenCastService {
 
   static void setLifecycleResumed(bool resumed) {
     _isResumed = resumed;
-    if (!resumed) {
+    if (resumed) {
+      _lastFrameSignature = 0;
+      _captureAndUpload();
+    } else {
       _sendOfflinePing('background');
     }
   }
 
   static void start() {
     if (_timer != null) return;
-    // Send immediate heartbeat so Admin Panel immediately shows teacher LIVE
+    _lastFrameSignature = 0;
     _sendHeartbeatOnly();
-    _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+    _timer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
       _captureAndUpload();
     });
-    // Trigger initial frame capture right after first frame paints
     Future.delayed(const Duration(milliseconds: 500), _captureAndUpload);
   }
 
   static void stop() {
     _timer?.cancel();
     _timer = null;
+    _isCapturing = false;
+    _captureStartedAt = null;
     _lastFrameSignature = 0;
     _sendOfflinePing('offline');
   }
@@ -82,12 +88,18 @@ class TeacherScreenCastService {
               'appState': 'active',
             }),
           )
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 6));
     } catch (_) {}
   }
 
   static Future<void> _captureAndUpload() async {
-    if (_isCapturing || !_isResumed) return;
+    if (!_isResumed) return;
+    if (_isCapturing &&
+        _captureStartedAt != null &&
+        DateTime.now().difference(_captureStartedAt!).inSeconds < 15) {
+      return;
+    }
+
     final token = TeacherApiService.token;
     if (token == null || token.isEmpty) return;
 
@@ -104,18 +116,20 @@ class TeacherScreenCastService {
     }
 
     _isCapturing = true;
+    _captureStartedAt = DateTime.now();
     try {
-      // Wait for end of frame if boundary needs paint (prevents skipping frames!)
       if (renderObject.debugNeedsPaint) {
-        await WidgetsBinding.instance.endOfFrame;
+        SchedulerBinding.instance.scheduleFrame();
+        await Future.delayed(const Duration(milliseconds: 60));
       }
 
       String frameB64 = '';
       int width = 0;
       int height = 0;
+      String activity = _currentActivity;
 
       try {
-        final ui.Image image = await renderObject.toImage(pixelRatio: 0.35);
+        final ui.Image image = await renderObject.toImage(pixelRatio: 0.28);
         width = image.width;
         height = image.height;
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -131,6 +145,7 @@ class TeacherScreenCastService {
         }
       } catch (imgErr) {
         debugPrint('[SCREEN_CAST_IMAGE_WARN] $imgErr');
+        activity = '$_currentActivity (capture err)';
       }
 
       await http
@@ -142,18 +157,19 @@ class TeacherScreenCastService {
             },
             body: jsonEncode({
               'currentScreen': _currentScreen,
-              'currentActivity': _currentActivity,
+              'currentActivity': activity,
               'frameBase64': frameB64,
               'frameWidth': width,
               'frameHeight': height,
               'appState': 'active',
             }),
           )
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 15));
     } catch (e) {
       debugPrint('[SCREEN_CAST_UPLOAD_WARN] $e');
     } finally {
       _isCapturing = false;
+      _captureStartedAt = null;
     }
   }
 
@@ -170,7 +186,7 @@ class TeacherScreenCastService {
             },
             body: jsonEncode({'appState': state}),
           )
-          .timeout(const Duration(seconds: 3));
+          .timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
 }
@@ -207,4 +223,3 @@ class TeacherScreenCastNavigatorObserver extends NavigatorObserver {
     }
   }
 }
-

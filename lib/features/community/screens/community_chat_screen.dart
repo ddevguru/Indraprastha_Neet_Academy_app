@@ -390,6 +390,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   }
 
   void _showMessageOptions(CommunityMessage msg) {
+    if (msg.textContent.isEmpty) return;
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
@@ -397,83 +398,19 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (msg.textContent.isNotEmpty)
-              ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Copy Text'),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: msg.textContent));
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Copied to clipboard')),
-                  );
-                },
-              ),
             ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Edit Message'),
+              leading: const Icon(Icons.copy),
+              title: const Text('Copy Text'),
               onTap: () {
+                Clipboard.setData(ClipboardData(text: msg.textContent));
                 Navigator.pop(ctx);
-                _editMessageDialog(msg);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline, color: Colors.red),
-              title: const Text('Delete Message', style: TextStyle(color: Colors.red)),
-              onTap: () async {
-                Navigator.pop(ctx);
-                try {
-                  await _service.deleteMessage(msg.id);
-                  if (mounted) {
-                    setState(() => _messages.removeWhere((m) => m.id == msg.id));
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Delete failed: $e')),
-                    );
-                  }
-                }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Copied to clipboard')),
+                );
               },
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _editMessageDialog(CommunityMessage msg) {
-    final controller = TextEditingController(text: msg.textContent);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Message'),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final newText = controller.text.trim();
-              if (newText.isEmpty) return;
-              Navigator.pop(ctx);
-              try {
-                await _service.editMessage(msg.id, newText);
-                _loadMessages();
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Edit failed: $e')),
-                  );
-                }
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
