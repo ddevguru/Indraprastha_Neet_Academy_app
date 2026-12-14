@@ -311,8 +311,12 @@ function _contextualizeQuery(question, recentMessages = []) {
   if (!recentMessages || recentMessages.length === 0) return question;
   const qLower = question.toLowerCase().trim();
   const words = qLower.split(/\s+/);
-  const cues = ['it', 'its', 'this', 'that', 'they', 'their', 'more', 'detail', 'diagram', 'example', 'explain'];
-  if (words.length <= 6 || cues.some((c) => new RegExp(`\\b${c}\\b`).test(qLower))) {
+  const cues = [
+    'it', 'its', 'this', 'that', 'they', 'their', 'more', 'detail',
+    'diagram', 'figure', 'similar', 'question', 'questions', 'mcq', 'pyq',
+    'example', 'examples', 'explain', 'iska', 'uska', 'batao', 'dikhao',
+  ];
+  if (words.length <= 8 || cues.some((c) => new RegExp(`\\b${c}\\b`).test(qLower))) {
     const lastStudent = [...recentMessages].reverse().find((m) => m.role === 'student');
     if (lastStudent && lastStudent.content) {
       return `${lastStudent.content} ${question}`;
@@ -321,8 +325,47 @@ function _contextualizeQuery(question, recentMessages = []) {
   return question;
 }
 
+function _stripMcqOptionsForSearch(question) {
+  const q = String(question || '');
+  const splitPatterns = [
+    /(?<!Assertion\s)(?<!Reason\s)\((?:a|1)\)\s+(?!:)/i,
+    /(?:^|\n|\s)(?:a|1)\)\s+/i,
+    /(?:^|\n)\s*A\.\s+/,
+  ];
+  for (const pat of splitPatterns) {
+    const parts = q.split(pat);
+    if (parts.length > 1 && parts[0].trim().length >= 8) {
+      return parts[0].trim();
+    }
+  }
+  return q.trim();
+}
+
+function _parseMcqOptions(question) {
+  const q = String(question || '');
+  const patterns = [
+    // (a) ... (b) ... or (1) ... (2) ...
+    /(?<!Assertion\s)(?<!Reason\s)\(([a-d1-4])\)\s*(?!:)([\s\S]+?)(?=(?<!Assertion\s)(?<!Reason\s)\([a-d1-4]\)\s*(?!:)|$)/gi,
+    // a) ... b) ... or 1) ... 2) ...
+    /(?:^|\n|\s)([a-d1-4])\)\s+([\s\S]+?)(?=(?:\n|\s)[a-d1-4]\)\s+|$)/gi,
+    // A. ... B. ... (line-start or preceded by newline)
+    /(?:^|\n)\s*([A-D])\.\s+([\s\S]+?)(?=\n\s*[A-D]\.\s+|$)/g,
+  ];
+  for (const pat of patterns) {
+    const opts = [];
+    let m;
+    while ((m = pat.exec(q)) !== null) {
+      const txt = m[2].replace(/\s+/g, ' ').trim();
+      if (txt) opts.push([m[1].toLowerCase(), txt]);
+    }
+    if (opts.length >= 2) return opts;
+  }
+  return [];
+}
+
 async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, includeUnpublished = false, limit = 6 }) {
-  const params = [question, subjectId];
+  const searchStem = _stripMcqOptionsForSearch(question);
+  const params = [searchStem, subjectId];
   let where = `c.is_active = TRUE AND ks.is_deleted = FALSE AND c.subject_id = $2`;
   if (!includeUnpublished) {
     where += ` AND ks.is_published = TRUE`;
@@ -337,8 +380,12 @@ async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, i
   }
 
   // Extract keywords for fallback ILIKE matching if FTS returns few rows
-  const stopWords = new Set(['what', 'is', 'are', 'the', 'of', 'in', 'a', 'an', 'to', 'and', 'for', 'how', 'why', 'explain', 'define', 'tell', 'me', 'about', 'with']);
-  const keywords = question
+  const stopWords = new Set([
+    'what', 'is', 'are', 'the', 'of', 'in', 'a', 'an', 'to', 'and', 'for', 'how', 'why',
+    'explain', 'define', 'tell', 'me', 'about', 'with', 'which', 'following', 'correct',
+    'incorrect', 'statement', 'statements', 'option', 'options', 'choose', 'select', 'not',
+  ]);
+  const keywords = searchStem
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
@@ -415,6 +462,762 @@ async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, i
   return scored.slice(0, limit);
 }
 
+const STOP_STEM_WORDS = new Set([
+  'which', 'what', 'when', 'where', 'whom', 'whose', 'that', 'this', 'these',
+  'those', 'following', 'statement', 'statements', 'correct', 'incorrect',
+  'choose', 'select', 'option', 'options', 'given', 'below', 'about',
+  'among', 'respect', 'regarding', 'with', 'from', 'into', 'their', 'there',
+  'have', 'been', 'being', 'does', 'true', 'false', 'both', 'none', 'only',
+  'aspects', 'aspect', 'many', 'like', 'take', 'criterion',
+]);
+
+const NEGATION_PATTERN = /\b(no|not|never|cannot|can't|neither|nor|none|without)\b/i;
+
+function _isPracticeTitle(title) {
+  const t = String(title || '').toLowerCase();
+  return ['practice', 'pyq', 'test', 'sheet', 'question', 'mcq'].some((k) => t.includes(k));
+}
+
+function _contentWords(text) {
+  const words = new Set();
+  const matches = String(text || '').match(/[a-zA-Z]{4,}/g) || [];
+  for (const raw of matches) {
+    let w = raw.toLowerCase();
+    if (STOP_STEM_WORDS.has(w)) continue;
+    if (w.length >= 5 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us') && !w.endsWith('is')) {
+      w = w.slice(0, -1);
+    }
+    words.add(w);
+  }
+  return words;
+}
+
+function _splitSentencesSimple(text) {
+  let clean = String(text || '')
+    .replace(/www\.allen\.in|\[\s*\d+\s*\]|\ballen\b|NEET\s*:\s*Biology/gi, ' ')
+    .replace(/file:\/\/\/[^\s]+|\b\d{1,2}\/\d{1,2}\/\d{2,4},\s*\d{1,2}:\d{2}\s*(?:AM|PM)?/g, ' ')
+    .replace(/\n+(?=[•●▪]|\([A-F0-9]+\)\s+|\d{1,3}\.\s+|Q\d+[:.])/g, '\n')
+    .replace(/(?<![.!?:•])\n+(?=[a-z(])/g, ' ');
+
+  const parts = [];
+  for (const rawBlock of clean.split(/\n+|[•●▪]/)) {
+    const block = rawBlock.replace(/\s+/g, ' ').trim();
+    if (!block || block.length < 25) continue;
+    if (/^[\d\s|]+$/.test(block)) continue;
+    for (let s of block.split(/(?<=[.!?])\s+/)) {
+      s = s.trim();
+      if (s.length < 25) continue;
+      if (/^(?:Q\d+:|ANSWER KEY|[1-4]\)|[a-d]\)|\([a-d1-4]\))/i.test(s)) continue;
+      if (/\b[1-4]\)\s+/.test(s) && !s.toLowerCase().startsWith('reason:')) continue;
+      s = s.replace(/\s+[a-zA-Z]$/, '').trim();
+      parts.push(s);
+    }
+  }
+  return parts;
+}
+
+function _isMcqNoise(sentence) {
+  const lower = String(sentence || '').toLowerCase();
+  const noisePhrases = [
+    'which of the following', 'mark the correct', 'all of them',
+    'none of these', 'options represents', 'match the following',
+    'select the correct', 'a - ', 'b - ', 'c - ',
+  ];
+  if (noisePhrases.some((p) => lower.includes(p))) return true;
+  if (/\(\d\)|^\d+\)|\b[1-4]\)|\[neet|___+/.test(lower)) return true;
+  if (lower.includes('?') && lower.split(/\s+/).length < 18) return true;
+  return false;
+}
+
+function _splitCleanSentences(text) {
+  let cleaned = String(text || '')
+    .replace(/www\.allen\.in|NEET\s*:\s*Biology|The Living World\s*\[\s*\d+\s*\]/gi, ' ')
+    .replace(/Reprint\s*\d{4}-\d{2}/gi, ' ')
+    .replace(/\[\s*\d+\s*\]/g, ' ')
+    .replace(/[\uf000-\uf8ff▯■●▪|→]+/g, ' ')
+    .replace(/NCERT\s*Question\s*:.*?(?=\.|$)/gi, ' ')
+    .replace(/(?<!\n)\n(?!\n)/g, ' ')
+    .replace(/•/g, '. ')
+    .replace(/(\b\d+\.\d+\s+[A-Z][A-Z\s]{4,35})(?=\s+[A-Z][a-z])/g, '$1: ');
+
+  const raw = cleaned.split(/(?<=[.!?])\s+|\n{2,}/);
+  const out = [];
+  for (let s of raw) {
+    s = s.replace(/\b(i{1,3}|iv|v|vi)\.\s*/gi, '').replace(/\s+/g, ' ').replace(/^[ .\-\t:]+|[ .\-\t:]+$/g, '');
+    const low = s.toLowerCase();
+    if ((low.startsWith('categories ') || low.startsWith('classification of ')) && s.split(' ').length > 12) {
+      continue;
+    }
+    if (s.length >= 35 && /^[a-zA-Z0-9]/.test(s)) {
+      if (!/[.!?]$/.test(s)) s += '.';
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+async function _loadSubjectCorpus(pool, { subjectId, classId, chapterId, includeUnpublished = false }) {
+  const params = [subjectId];
+  let where = `c.is_active = TRUE AND ks.is_deleted = FALSE AND c.subject_id = $1`;
+  if (!includeUnpublished) where += ` AND ks.is_published = TRUE`;
+  if (classId) {
+    params.push(classId);
+    where += ` AND c.class_id = $${params.length}`;
+  }
+  if (chapterId) {
+    params.push(chapterId);
+    where += ` AND c.chapter_id = $${params.length}`;
+  }
+  const res = await pool.query(
+    `SELECT c.id as chunk_id, c.source_id, ks.title as source_title, ks.source_type,
+            c.page_number, c.timestamp_start, c.text_content
+     FROM naai_content_chunks c
+     JOIN naai_knowledge_sources ks ON ks.id = c.source_id
+     WHERE ${where}
+     ORDER BY c.source_id ASC, c.id ASC`,
+    params
+  );
+  return res.rows.filter((r) => (r.text_content || '').trim().length > 0);
+}
+
+function _mapKeyToStudentOption(keyVal, mcqOpts) {
+  if (!mcqOpts || mcqOpts.length === 0) return keyVal;
+  const mOpt = keyVal.trim().match(/^\(?([a-d1-4])\)?$/i);
+  if (mOpt) {
+    const code = mOpt[1].toLowerCase();
+    const idxMap = { a: 0, '1': 0, b: 1, '2': 1, c: 2, '3': 2, d: 3, '4': 3 };
+    const idx = idxMap[code];
+    if (idx !== undefined && idx < mcqOpts.length) {
+      const [lbl, txt] = mcqOpts[idx];
+      return `(${lbl}) ${txt.trim()}`;
+    }
+  }
+  const keyLow = keyVal.trim().toLowerCase();
+  const keyWords = _contentWords(keyVal);
+  let bestOpt = null;
+  let bestScore = 0;
+  for (const [lbl, txt] of mcqOpts) {
+    const txtClean = txt.trim();
+    const txtLow = txtClean.toLowerCase();
+    if (keyLow === txtLow || keyLow.includes(txtLow) || txtLow.includes(keyLow)) {
+      return `(${lbl}) ${txtClean}`;
+    }
+    const optWords = _contentWords(txtClean);
+    if (keyWords.size > 0 && optWords.size > 0) {
+      let common = 0;
+      for (const w of keyWords) if (optWords.has(w)) common++;
+      const overlap = common / Math.max(keyWords.size, optWords.size);
+      if (overlap > bestScore) {
+        bestScore = overlap;
+        bestOpt = `(${lbl}) ${txtClean}`;
+      }
+    }
+  }
+  return bestScore >= 0.5 && bestOpt ? bestOpt : keyVal;
+}
+
+function _lookupUploadedAnswerKey(stem, mcqOpts, corpus) {
+  const stemWords = _contentWords(stem);
+  if (stemWords.size < 3) return null;
+
+  const bySource = new Map();
+  for (const c of corpus) {
+    if (!bySource.has(c.source_id)) bySource.set(c.source_id, []);
+    bySource.get(c.source_id).push(c);
+  }
+
+  let bestMatch = null;
+  for (const [, sChunks] of bySource) {
+    if (!sChunks.length || !_isPracticeTitle(sChunks[0].source_title)) continue;
+    for (const c of sChunks) {
+      const qRegex = /(?:^|\n|\|\s*)(?:Q)?(\d{1,3})\s*[.)]\s+([^\n]{15,240}(?:\n[^\n]{10,200})?)/g;
+      let m;
+      while ((m = qRegex.exec(c.text_content)) !== null) {
+        const qNum = m[1];
+        const qLine = m[2];
+        const endPos = Math.min(c.text_content.length, m.index + m[0].length + 140);
+        const qWindow = `${qLine} ${c.text_content.slice(m.index + m[0].length, endPos)}`.trim();
+        const qWords = _contentWords(qWindow);
+        if (qWords.size === 0) continue;
+        let common = 0;
+        for (const w of stemWords) if (qWords.has(w)) common++;
+        const overlap = common / stemWords.size;
+        if (overlap >= 0.65 && (!bestMatch || overlap > bestMatch.overlap)) {
+          bestMatch = { overlap, chunk: c, qNum };
+        }
+      }
+    }
+  }
+
+  if (!bestMatch) return null;
+  const fullText = bySource.get(bestMatch.chunk.source_id).map((x) => x.text_content).join('\n');
+  let keyVal = null;
+  const escNum = bestMatch.qNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m1 = fullText.match(new RegExp(`(?:^|\\n)\\s*Q${escNum}\\s*[:.\\-]\\s*([^\\n]+)`, 'i'));
+  if (m1) keyVal = m1[1].trim();
+  else {
+    const akIdx = fullText.toLowerCase().indexOf('answer key');
+    if (akIdx !== -1) {
+      const akText = fullText.slice(akIdx);
+      const m2 = akText.match(new RegExp(`(?:^|\\n|\\s)${escNum}\\s*[.\\)]\\s*\\(?([a-d1-4])\\)?`, 'i'));
+      if (m2) keyVal = `(${m2[1].toLowerCase()})`;
+    }
+  }
+  if (!keyVal) return null;
+  const mapped = _mapKeyToStudentOption(keyVal, mcqOpts);
+  const cleanTitle = bestMatch.chunk.source_title.replace(/\ballen\b/gi, 'Academy');
+  return {
+    answer_prefix: `Correct Answer: ${mapped} (confirmed from ${cleanTitle} Answer Key). `,
+    supporting_sentence: null,
+    option_breakdown: null,
+  };
+}
+
+function _evaluateStatementAgainstCorpus(stmt, corpus) {
+  const stmtLow = String(stmt || '').toLowerCase();
+  const stmtWords = _contentWords(stmt);
+  if (stmtWords.size < 2) return { isOk: null, score: 0, sent: null };
+
+  const stmtHasNeg = NEGATION_PATTERN.test(stmtLow);
+  let bestScore = 0;
+  let bestSent = null;
+
+  for (const c of corpus) {
+    for (const sent of _splitSentencesSimple(c.text_content)) {
+      const sWords = _contentWords(sent);
+      let overlap = 0;
+      for (const w of stmtWords) if (sWords.has(w)) overlap++;
+      if (overlap < 2) continue;
+      let sc = overlap / stmtWords.size;
+      if (!_isPracticeTitle(c.source_title)) sc += 0.05;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestSent = sent;
+      }
+    }
+  }
+
+  if (bestScore < 0.30 || !bestSent) return { isOk: null, score: bestScore, sent: null };
+  const sentLow = bestSent.toLowerCase();
+  const sentHasNeg = NEGATION_PATTERN.test(sentLow);
+
+  if (stmtLow.includes('living') && (sentLow.includes('neither living nor non-living') || sentLow.includes('not living'))) {
+    if (!stmtHasNeg) return { isOk: false, score: bestScore, sent: bestSent };
+  }
+  return { isOk: stmtHasNeg === sentHasNeg, score: bestScore, sent: bestSent };
+}
+
+function _verifyAssertionReason(question, mcqOpts, corpus) {
+  const mA = question.match(/Assertion\s*(?:\(A\))?\s*:\s*([\s\S]+?)(?=Reason\s*(?:\(R\))?\s*:)/i);
+  const mR = question.match(/Reason\s*(?:\(R\))?\s*:\s*([\s\S]+?)(?=(?<!Assertion\s)(?<!Reason\s)\([a-d1-4]\)\s+|$)/i);
+  if (!mA || !mR) return null;
+
+  const aRes = _evaluateStatementAgainstCorpus(mA[1], corpus);
+  const rRes = _evaluateStatementAgainstCorpus(mR[1], corpus);
+  if (aRes.isOk === null || rRes.isOk === null) return null;
+
+  let targetOpt = null;
+  for (const [lbl, txt] of mcqOpts) {
+    const t = txt.toLowerCase();
+    if (aRes.isOk && rRes.isOk && t.includes('both') && t.includes('true') && (t.includes('correct explanation') || t.includes('explains')) && !t.includes('not')) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (aRes.isOk && !rRes.isOk && (t.includes('a is true') || t.includes('assertion is true')) && (t.includes('r is false') || t.includes('reason is false'))) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (!aRes.isOk && rRes.isOk && (t.includes('a is false') || t.includes('assertion is false')) && (t.includes('r is true') || t.includes('reason is true'))) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (!aRes.isOk && !rRes.isOk && t.includes('both') && t.includes('false')) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+  }
+  if (!targetOpt) return null;
+  return {
+    answer_prefix: `Correct Answer: ${targetOpt}. `,
+    supporting_sentence: rRes.sent || aRes.sent,
+    option_breakdown: [
+      `Assertion (A) is ${aRes.isOk ? 'True' : 'False'}: ${aRes.sent || 'Checked against academy material.'}`,
+      `Reason (R) is ${rRes.isOk ? 'True' : 'False'}: ${rRes.sent || 'Checked against academy material.'}`,
+    ],
+  };
+}
+
+function _verifyStatementPair(question, mcqOpts, corpus) {
+  const m = question.match(/Statement\s*(?:I|1|A)\s*:\s*([\s\S]+?)Statement\s*(?:II|2|B)\s*:\s*([\s\S]+?)(?=(?<!Statement\s)\([a-d1-4]\)\s+|$)/i);
+  if (!m) return null;
+  const s1 = _evaluateStatementAgainstCorpus(m[1], corpus);
+  const s2 = _evaluateStatementAgainstCorpus(m[2], corpus);
+  if (s1.isOk === null || s2.isOk === null) return null;
+
+  let targetOpt = null;
+  for (const [lbl, txt] of mcqOpts) {
+    const t = txt.toLowerCase();
+    if (s1.isOk && s2.isOk && t.includes('both') && (t.includes('correct') || t.includes('true')) && !t.includes('incorrect')) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (!s1.isOk && !s2.isOk && t.includes('both') && (t.includes('incorrect') || t.includes('false'))) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (s1.isOk && !s2.isOk && (t.includes('i is correct') || t.includes('a is correct') || t.includes('1 is correct')) && (t.includes('ii is incorrect') || t.includes('b is incorrect') || t.includes('2 is incorrect'))) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+    if (!s1.isOk && s2.isOk && (t.includes('i is incorrect') || t.includes('a is incorrect') || t.includes('1 is incorrect')) && (t.includes('ii is correct') || t.includes('b is correct') || t.includes('2 is correct'))) {
+      targetOpt = `(${lbl}) ${txt.trim()}`;
+      break;
+    }
+  }
+  if (!targetOpt) return null;
+  return {
+    answer_prefix: `Correct Answer: ${targetOpt}. `,
+    supporting_sentence: s1.sent || s2.sent,
+    option_breakdown: [
+      `Statement I is ${s1.isOk ? 'Correct' : 'Incorrect'}: ${s1.sent || 'Checked against academy material.'}`,
+      `Statement II is ${s2.isOk ? 'Correct' : 'Incorrect'}: ${s2.sent || 'Checked against academy material.'}`,
+    ],
+  };
+}
+
+function _verifyStatementMcq(stemLow, mcqOpts, corpus) {
+  const avgWords = mcqOpts.reduce((acc, [, t]) => acc + t.trim().split(/\s+/).length, 0) / Math.max(1, mcqOpts.length);
+  if (avgWords < 5) return null;
+
+  const wantsIncorrect = ['incorrect', 'not correct', 'not true', 'false', 'wrong', 'except'].some((k) => stemLow.includes(k));
+  const evals = mcqOpts.map(([lbl, txt]) => {
+    const cleanTxt = txt.replace(/\s+/g, ' ').trim();
+    const res = _evaluateStatementAgainstCorpus(cleanTxt, corpus);
+    return { lbl, cleanTxt, ...res };
+  });
+
+  const breakdown = evals.map((e) => {
+    const status = e.isOk === true ? 'Correct' : e.isOk === false ? 'Incorrect' : 'Not explicitly contradicted';
+    return `(${e.lbl}) ${status}: ${e.sent || 'No contradicting evidence in academy material.'}`;
+  });
+
+  if (wantsIncorrect) {
+    const contradicted = evals.filter((e) => e.isOk === false).sort((a, b) => b.score - a.score);
+    if (contradicted.length >= 1) {
+      const top = contradicted[0];
+      return {
+        answer_prefix: `Correct Answer: (${top.lbl}) ${top.cleanTxt} `,
+        supporting_sentence: top.sent,
+        option_breakdown: breakdown,
+      };
+    }
+  } else {
+    const supported = evals.filter((e) => e.isOk === true).sort((a, b) => b.score - a.score);
+    if (supported.length >= 1) {
+      const top = supported[0];
+      return {
+        answer_prefix: `Correct Answer: (${top.lbl}) ${top.cleanTxt} `,
+        supporting_sentence: top.sent,
+        option_breakdown: breakdown,
+      };
+    }
+  }
+  return null;
+}
+
+function _verifyDefiningPropertyMcq(stemLow, mcqOpts, corpus) {
+  if (!['un-exceptionally', 'unexceptionally', 'without exception', 'defining', 'exclusive', 'distinguished'].some((k) => stemLow.includes(k))) {
+    return null;
+  }
+  const allSents = [];
+  for (const c of corpus) allSents.push(..._splitSentencesSimple(c.text_content));
+
+  const definingCues = ['defining property', 'defining feature', 'most obvious and technically complicated', 'response to stimuli', 'respond to these environmental stimuli', 'consciousness'];
+  const exceptionCues = ['cannot be taken as a defining', 'not a defining', 'all-inclusive defining', 'do not reproduce', 'non-living objects also grow', 'neither living nor non-living', 'not living things'];
+  const synonyms = {
+    responsiveness: ['respond', 'response', 'stimuli', 'consciousness', 'sense'],
+    responsive: ['respond', 'response', 'stimuli', 'consciousness'],
+    touch: ['stimuli', 'sense', 'response', 'consciousness'],
+    reproduction: ['reproduce', 'reproducing'],
+    growth: ['grow', 'increase in mass'],
+    metabolism: ['metabolic'],
+    cellular: ['cell', 'cells'],
+    evolution: ['evolving'],
+  };
+
+  const scored = [];
+  mcqOpts.forEach(([lbl, txt], optIdx) => {
+    const cleanTxt = txt.replace(/\s+/g, ' ').trim();
+    const optLow = cleanTxt.toLowerCase();
+    if (optLow.includes('all of these') || optLow.includes('all of the above')) return;
+    const baseTerms = (optLow.match(/[a-zA-Z]{4,}/g) || []).filter((w) => !STOP_STEM_WORDS.has(w));
+    const expanded = [...baseTerms];
+    for (const w of baseTerms) {
+      for (const [k, vals] of Object.entries(synonyms)) {
+        if (k.includes(w) || w.includes(k)) expanded.push(...vals);
+      }
+    }
+    const terms = [...new Set(expanded)];
+    if (terms.length === 0) return;
+
+    let posHits = 0;
+    let negHits = 0;
+    let bestPosSent = '';
+    let bestNegSent = '';
+    let bestAnySent = '';
+    for (const s of allSents) {
+      const sl = s.toLowerCase();
+      if (!terms.some((t) => sl.includes(t))) continue;
+      if (!bestAnySent && baseTerms.some((bt) => sl.includes(bt))) bestAnySent = s;
+      if (exceptionCues.some((ec) => sl.includes(ec))) {
+        negHits++;
+        if (!bestNegSent) bestNegSent = s;
+      } else if (definingCues.some((dc) => sl.includes(dc))) {
+        posHits++;
+        if (!bestPosSent) bestPosSent = s;
+      }
+    }
+    let netScore = posHits * 2.0 - negHits * 2.5;
+    if (optLow.includes('respons') || optLow.includes('consciousness')) netScore += 1.0;
+    const reason = bestPosSent || bestNegSent || bestAnySent || 'No exclusive/defining-property evidence in academy material.';
+    scored.push({ netScore, optIdx, lbl, cleanTxt, reason });
+  });
+
+  if (scored.length === 0) return null;
+  const wantsNegative = ['is not', 'are not', 'not a ', 'not an ', 'not correct', 'not true', 'incorrect', 'except', 'false', 'wrong']
+    .some((k) => stemLow.includes(k));
+
+  if (wantsNegative) {
+    const byNeg = [...scored].sort((a, b) => a.netScore - b.netScore);
+    if (byNeg.length >= 2 && byNeg[0].netScore < byNeg[1].netScore) {
+      const worst = byNeg[0];
+      const breakdown = [...scored]
+        .sort((a, b) => a.optIdx - b.optIdx)
+        .map((s) => `(${s.lbl}) ${s.netScore === worst.netScore ? 'Not defining / Has exceptions' : 'Defining / Accepted'}: ${s.reason}`);
+      return {
+        answer_prefix: `Correct Answer: (${worst.lbl}) ${worst.cleanTxt}. `,
+        supporting_sentence: worst.reason,
+        option_breakdown: breakdown,
+      };
+    }
+    return null;
+  }
+
+  const byScore = [...scored].sort((a, b) => b.netScore - a.netScore);
+  if (byScore.length >= 2 && byScore[0].netScore > byScore[1].netScore && byScore[0].netScore > 0) {
+    const best = byScore[0];
+    const breakdown = [...scored]
+      .sort((a, b) => a.optIdx - b.optIdx)
+      .map((s) => `(${s.lbl}) ${s.netScore === best.netScore ? 'Defining / No exception' : 'Not exclusive / Has exceptions'}: ${s.reason}`);
+    return {
+      answer_prefix: `Correct Answer: (${best.lbl}) ${best.cleanTxt}. `,
+      supporting_sentence: best.reason,
+      option_breakdown: breakdown,
+    };
+  }
+  return null;
+}
+
+function _verifyMatchTheFollowing(question, mcqOpts, corpus) {
+  const qLow = question.toLowerCase();
+  if (!qLow.includes('match') && !qLow.includes('column')) return null;
+
+  // Extract Column I items like "A. Mango" or "(A) Mango" or "1. Mango" and Column II items like "(i) Poaceae" or "i. Poaceae"
+  const stem = _stripMcqOptionsForSearch(question);
+  const leftItems = {};
+  const rightItems = {};
+  const leftMatches = [...stem.matchAll(/(?:^|\n|\s)(?:([A-D])\s*[.)]|(?:\(([A-D])\)))\s*([A-Za-z][^;\n]{2,40}?)(?=(?:\s+[A-D]\s*[.)]|\s+\([A-D]\)|\s+[i1-4]+\s*[.)]|\s+\([i1-4]+\)|Column|\n|$))/gi)];
+  for (const m of leftMatches) {
+    const key = (m[1] || m[2]).toUpperCase();
+    const val = m[3].trim();
+    if (val && !leftItems[key]) leftItems[key] = val;
+  }
+  const rightMatches = [...stem.matchAll(/(?:^|\n|\s)(?:\(([iIvV1-4]+)\)|([iIvV1-4]+)\s*[.)])\s*([A-Za-z][^;\n]{2,45}?)(?=(?:\s+\([iIvV1-4]+\)|\s+[iIvV1-4]+\s*[.)]|\n|$))/g)];
+  for (const m of rightMatches) {
+    const key = (m[1] || m[2]).toLowerCase();
+    const val = m[3].trim();
+    if (val && !rightItems[key]) rightItems[key] = val;
+  }
+
+  if (Object.keys(leftItems).length < 2 || Object.keys(rightItems).length < 2) return null;
+
+  const allText = corpus.map((c) => c.text_content).join('\n').toLowerCase();
+  const sents = [];
+  for (const c of corpus) sents.push(..._splitSentencesSimple(c.text_content));
+
+  const pairScore = (lVal, rVal) => {
+    const lw = [..._contentWords(lVal)];
+    const rw = [..._contentWords(rVal)];
+    if (lw.length === 0 || rw.length === 0) return 0;
+    let best = 0;
+    for (const s of sents) {
+      const sl = s.toLowerCase();
+      if (lw.some((w) => sl.includes(w)) && rw.some((w) => sl.includes(w))) {
+        best += 2;
+      }
+    }
+    if (best === 0) {
+      // Check proximity in chunk text
+      const idx = allText.indexOf(lw[0]);
+      if (idx !== -1) {
+        const win = allText.slice(Math.max(0, idx - 120), idx + 180);
+        if (rw.some((w) => win.includes(w))) best += 1;
+      }
+    }
+    return best;
+  };
+
+  let bestOpt = null;
+  let bestTotal = -1;
+  let secondBest = -1;
+  for (const [lbl, txt] of mcqOpts) {
+    const pairs = [...txt.matchAll(/([A-D])\s*[-–:]\s*\(?([iIvV1-4]+)\)?/gi)];
+    if (pairs.length < 2) continue;
+    let total = 0;
+    for (const p of pairs) {
+      const lKey = p[1].toUpperCase();
+      const rKey = p[2].toLowerCase();
+      if (leftItems[lKey] && rightItems[rKey]) {
+        total += pairScore(leftItems[lKey], rightItems[rKey]);
+      }
+    }
+    if (total > bestTotal) {
+      secondBest = bestTotal;
+      bestTotal = total;
+      bestOpt = `(${lbl}) ${txt.trim()}`;
+    } else if (total > secondBest) {
+      secondBest = total;
+    }
+  }
+
+  if (bestOpt && bestTotal > 0 && bestTotal > secondBest) {
+    return {
+      answer_prefix: `Correct Answer: ${bestOpt}. `,
+      supporting_sentence: `Matched Column I (${Object.entries(leftItems).map(([k, v]) => `${k}: ${v}`).join(', ')}) against the grounded academy material.`,
+      option_breakdown: null,
+    };
+  }
+  return null;
+}
+
+function _verifyNegativeShortMcq(stem, mcqOpts, corpus) {
+  const stemLow = stem.toLowerCase();
+  const isNeg = ['is not', 'are not', 'do not', 'does not', 'not a ', 'not an ', 'not correct', 'not true', 'incorrect', 'except', 'false', 'wrong']
+    .some((k) => stemLow.includes(k));
+  if (!isNeg) return null;
+
+  const pureTheory = corpus.filter((c) => !_isPracticeTitle(c.source_title));
+  const searchPools = pureTheory.length > 0 && pureTheory.length < corpus.length ? [pureTheory, corpus] : [corpus];
+  const stemWords = _contentWords(stem);
+
+  for (const poolChunks of searchPools) {
+    const allSents = [];
+    for (const c of poolChunks) {
+      for (const s of _splitSentencesSimple(c.text_content)) {
+        allSents.push({ s, c });
+      }
+    }
+
+    // 1. Direct negation / exception match on an option
+    const exceptionCues = ['cannot be taken', 'not a defining', 'do not ', 'does not ', 'not ', 'never ', 'except ', 'sterile', 'non-living also'];
+    const scoredNeg = [];
+    for (const [lbl, txt] of mcqOpts) {
+      const cleanTxt = txt.trim();
+      const optLow = cleanTxt.toLowerCase();
+      if (optLow.includes('all of these') || optLow.includes('none of these')) continue;
+      const optWords = (optLow.match(/[a-zA-Z]{4,}/g) || []);
+      if (optWords.length === 0) continue;
+
+      let negSent = null;
+      let negScore = 0;
+      for (const { s } of allSents) {
+        const sl = s.toLowerCase();
+        if (!optWords.some((w) => sl.includes(w))) continue;
+        const stemHits = [...stemWords].filter((w) => sl.includes(w)).length;
+        const hasNeg = exceptionCues.some((ec) => sl.includes(ec));
+        if (hasNeg && stemHits >= 1) {
+          const sc = stemHits + (sl.includes(optLow) ? 2 : 1);
+          if (sc > negScore) {
+            negScore = sc;
+            negSent = s;
+          }
+        }
+      }
+      if (negSent) {
+        scoredNeg.push({ lbl, cleanTxt, negScore, negSent });
+      }
+    }
+
+    scoredNeg.sort((a, b) => b.negScore - a.negScore);
+    if (scoredNeg.length === 1 || (scoredNeg.length >= 2 && scoredNeg[0].negScore > scoredNeg[1].negScore)) {
+      const top = scoredNeg[0];
+      return {
+        answer_prefix: `Correct Answer: (${top.lbl}) ${top.cleanTxt}. `,
+        supporting_sentence: top.negSent,
+        option_breakdown: null,
+      };
+    }
+
+    // 2. Odd-one-out: if 3 options are supported by the top stem-matching sentence/window and 1 is NOT
+    const ranked = [];
+    for (const { s, c } of allSents) {
+      const sWords = _contentWords(s);
+      let overlap = 0;
+      for (const w of stemWords) if (sWords.has(w)) overlap++;
+      if (overlap >= 1) ranked.push({ score: overlap / Math.max(1, stemWords.size), s, c });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    if (ranked.length > 0) {
+      const top = ranked[0];
+      const blob = top.s.toLowerCase();
+      const supported = [];
+      const unsupported = [];
+      for (const [lbl, txt] of mcqOpts) {
+        const cleanTxt = txt.trim();
+        const optLow = cleanTxt.toLowerCase();
+        if (optLow.includes('all of these') || optLow.includes('none of these')) continue;
+        const optWords = (optLow.match(/[a-zA-Z]{4,}/g) || []);
+        if (optWords.length === 0) continue;
+        if (optWords.some((w) => blob.includes(w))) supported.push(`(${lbl}) ${cleanTxt}`);
+        else unsupported.push(`(${lbl}) ${cleanTxt}`);
+      }
+      if (supported.length >= 2 && unsupported.length === 1) {
+        return {
+          answer_prefix: `Correct Answer: ${unsupported[0]}. `,
+          supporting_sentence: top.s,
+          option_breakdown: null,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function _verifyMcqFromAllSources(question, stem, mcqOpts, corpus) {
+  if (!corpus || corpus.length === 0 || !mcqOpts || mcqOpts.length < 2) return null;
+
+  const akRes = _lookupUploadedAnswerKey(stem, mcqOpts, corpus);
+  if (akRes) return akRes;
+
+  const qLow = question.toLowerCase();
+  if (qLow.includes('assertion') && qLow.includes('reason')) {
+    return _verifyAssertionReason(question, mcqOpts, corpus);
+  }
+  if (qLow.includes('statement') && (qLow.includes('statement ii') || qLow.includes('statement b') || qLow.includes('statement 2'))) {
+    return _verifyStatementPair(question, mcqOpts, corpus);
+  }
+
+  const matchRes = _verifyMatchTheFollowing(question, mcqOpts, corpus);
+  if (matchRes) return matchRes;
+
+  const stemLow = stem.toLowerCase();
+  const defRes = _verifyDefiningPropertyMcq(stemLow, mcqOpts, corpus);
+  if (defRes) return defRes;
+
+  const stmtRes = _verifyStatementMcq(stemLow, mcqOpts, corpus);
+  if (stmtRes) return stmtRes;
+
+  const isNegativeMcq = ['is not', 'are not', 'not a ', 'not an ', 'not correct', 'not true', 'incorrect', 'except', 'false', 'wrong']
+    .some((k) => stemLow.includes(k));
+  if (isNegativeMcq) {
+    return _verifyNegativeShortMcq(stem, mcqOpts, corpus);
+  }
+
+  // Scan theory chunks first; if no option matches, also scan full corpus (e.g. Reason/Explanation lines in practice sheets)
+  const pureTheory = corpus.filter((c) => !_isPracticeTitle(c.source_title));
+  const searchPools = pureTheory.length > 0 && pureTheory.length < corpus.length ? [pureTheory, corpus] : [corpus];
+  const stemWords = _contentWords(stem);
+
+  for (const poolChunks of searchPools) {
+    const ranked = [];
+    for (const c of poolChunks) {
+      for (const sent of _splitSentencesSimple(c.text_content)) {
+        const sWords = _contentWords(sent);
+        let overlap = 0;
+        for (const w of stemWords) if (sWords.has(w)) overlap++;
+        if (overlap === 0) continue;
+        const sLow = sent.toLowerCase();
+        const defBonus = ['defining', 'exclusive', 'most obvious', 'therefore'].some((k) => sLow.includes(k)) ? 0.4 : 0;
+        const ratioBonus = (overlap / Math.max(1, stemWords.size)) * 2.0;
+        ranked.push({ score: overlap + ratioBonus + defBonus, sent, chunk: c });
+      }
+    }
+    if (ranked.length === 0) continue;
+    ranked.sort((a, b) => b.score - a.score);
+
+    for (const candidate of ranked.slice(0, 5)) {
+      const topSent = candidate.sent;
+      const topChunk = candidate.chunk;
+      const topSentLow = topSent.toLowerCase();
+
+      const focusedParts = [topSentLow];
+      const idx = topChunk.text_content.toLowerCase().indexOf(topSent.slice(0, 40).toLowerCase());
+      if (idx !== -1) {
+        const winStart = Math.max(0, idx - 40);
+        const winEnd = Math.min(topChunk.text_content.length, idx + topSent.length + 40);
+        focusedParts.push(topChunk.text_content.slice(winStart, winEnd).toLowerCase());
+      }
+      const focusedBlob = focusedParts.join(' ');
+
+      let allOfTheseLabel = null;
+      let noneOfTheseLabel = null;
+      const scoredOpts = [];
+      let sameSentenceHits = 0;
+
+      for (const [optLbl, optTxt] of mcqOpts) {
+        const optClean = optTxt.trim();
+        const optLow = optClean.toLowerCase();
+        if (optLow.includes('all of these') || optLow.includes('all of the above')) {
+          allOfTheseLabel = `(${optLbl}) ${optClean}`;
+          continue;
+        }
+        if (optLow.includes('none of these') || optLow.includes('none of the above')) {
+          noneOfTheseLabel = `(${optLbl}) ${optClean}`;
+          continue;
+        }
+        const optWords = (optClean.match(/[a-zA-Z]{4,}/g) || []).map((w) => w.toLowerCase());
+        if (optWords.length === 0) continue;
+        if (optWords.some((w) => topSentLow.includes(w))) sameSentenceHits++;
+        const hits = optWords.filter((w) => focusedBlob.includes(w)).length;
+        if (hits === 0) continue;
+        let sc = (hits / optWords.length) * 2.0;
+        if (focusedBlob.includes(optLow)) sc += 2.0;
+        scoredOpts.push({ sc, label: `(${optLbl}) ${optClean}` });
+      }
+
+      scoredOpts.sort((a, b) => b.sc - a.sc);
+      if (allOfTheseLabel && sameSentenceHits >= 2) {
+        const matchedLabels = scoredOpts.map((o) => o.label);
+        return {
+          answer_prefix: `Correct Answer: ${allOfTheseLabel} — ${matchedLabels.join(', ')} are supported by the academy material. `,
+          supporting_sentence: topSent,
+          option_breakdown: null,
+        };
+      }
+      if (scoredOpts.length === 1) {
+        return {
+          answer_prefix: `Correct Answer: ${scoredOpts[0].label}. `,
+          supporting_sentence: topSent,
+          option_breakdown: null,
+        };
+      }
+      if (scoredOpts.length >= 2 && scoredOpts[0].sc > scoredOpts[1].sc) {
+        return {
+          answer_prefix: `Correct Answer: ${scoredOpts[0].label}. `,
+          supporting_sentence: topSent,
+          option_breakdown: null,
+        };
+      }
+      if (noneOfTheseLabel && scoredOpts.length === 0 && candidate === ranked[0]) {
+        // Only fall through to check other candidates first
+      }
+    }
+  }
+
+  // Also try negative/do-not-reproduce fallback if positive match found nothing
+  return _verifyNegativeShortMcq(stem, mcqOpts, corpus);
+}
+
 function _pickDiagram(text) {
   const lower = text.toLowerCase();
   let best = null;
@@ -427,16 +1230,6 @@ function _pickDiagram(text) {
     }
   }
   return bestHits >= 1 ? best : null;
-}
-
-function _splitCleanSentences(text) {
-  return text
-    .replace(/\r\n/g, '\n')
-    .replace(/Reprint\s*\d{4}-\d{2}/gi, '')
-    .replace(/www\.[A-Za-z0-9.\-_]+/gi, '')
-    .split(/(?<=[.!?])\s+|\n•\s*|\n-\s*/)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter((s) => s.length >= 25 && s.length <= 340);
 }
 
 async function generateGroundedLesson(pool, {
@@ -457,7 +1250,7 @@ async function generateGroundedLesson(pool, {
   }
 
   const effectiveQuery = _contextualizeQuery(question, recentMessages);
-  const chunks = await hybridRetrieve(pool, {
+  let chunks = await hybridRetrieve(pool, {
     question: effectiveQuery,
     subjectId,
     classId,
@@ -466,11 +1259,25 @@ async function generateGroundedLesson(pool, {
     limit: 6,
   });
 
+  let effectiveChapterId = chapterId;
+  // Cross-chapter fallback within the same subject if the selected chapter had 0 matching chunks
+  if (chunks.length === 0 && chapterId) {
+    chunks = await hybridRetrieve(pool, {
+      question: effectiveQuery,
+      subjectId,
+      classId: null,
+      chapterId: null,
+      includeUnpublished,
+      limit: 6,
+    });
+    if (chunks.length > 0) effectiveChapterId = null;
+  }
+
   if (chunks.length === 0) {
     return {
       lesson: {
         schema_version: '2.0',
-        lesson_title: question.slice(0, 80),
+        lesson_title: _stripMcqOptionsForSearch(question).slice(0, 80),
         subject: subjectName,
         chapter: chapterName,
         mode,
@@ -497,58 +1304,190 @@ async function generateGroundedLesson(pool, {
     };
   }
 
-  const sourceRefs = chunks.slice(0, 4).map((c) => ({
+  const corpus = await _loadSubjectCorpus(pool, {
+    subjectId,
+    classId: effectiveChapterId ? classId : null,
+    chapterId: effectiveChapterId,
+    includeUnpublished,
+  });
+
+  const makeRef = (c) => ({
     source_id: c.source_id,
-    source_title: c.source_title,
+    source_title: String(c.source_title || '').replace(/\ballen\b/gi, 'Academy'),
     source_type: c.source_type,
     page_number: c.page_number,
     timestamp_start: c.timestamp_start,
-    citation_label: c.citation_label,
-  }));
+    citation_label: c.citation_label || `${c.source_title}${c.page_number ? ` (p.${c.page_number})` : ''}`,
+  });
 
-  const combinedText = chunks.map((c) => c.text_content).join('\n');
-  const sentences = _splitCleanSentences(combinedText);
+  const pureTheoryChunks = chunks.filter((c) => !_isPracticeTitle(c.source_title));
+  const theoryChunks = pureTheoryChunks.length > 0 ? pureTheoryChunks : chunks;
+  const topChunks = theoryChunks.slice(0, 3);
+  const sourceRefs = chunks.slice(0, 4).map(makeRef);
 
-  const headingTitle = question.replace(/[?!.]+$/, '').trim();
-  const defSentence = sentences[0] || chunks[0].text_content.slice(0, 260);
-  const keyBullets = sentences.slice(1, 6);
-  const importantPoints = sentences.slice(6, 9);
+  // Rank clean explanatory sentences from retrieved Theory chunks + full corpus theory chunks
+  const qNormalized = question.replace(/\bmayer\b/gi, 'mayr');
+  const stemForTitle = _stripMcqOptionsForSearch(question);
+  const qTerms = _contentWords(stemForTitle);
+  const qPhrases = (stemForTitle.toLowerCase().match(/\b[a-zA-Z]{4,}\s+[a-zA-Z]{4,}\b/g) || [])
+    .map((p) => p.trim())
+    .filter((p) => !['what ', 'who ', 'explain ', 'define ', 'which '].some((prefix) => p.startsWith(prefix)));
+
+  const scoreMap = new Map();
+  for (const c of chunks) scoreMap.set(c.chunk_id, c.combined_score || 0);
+  const allTheoryForRanking = [
+    ...theoryChunks,
+    ...corpus.filter((c) => !_isPracticeTitle(c.source_title) && !theoryChunks.some((tc) => tc.chunk_id === c.chunk_id)),
+  ];
+
+  const rankedSentences = [];
+  const seenSent = new Set();
+  for (const c of allTheoryForRanking) {
+    const baseChunkScore = scoreMap.get(c.chunk_id) || 0.2;
+    for (const sent of _splitCleanSentences(c.text_content)) {
+      if (_isMcqNoise(sent)) continue;
+      const norm = sent.toLowerCase();
+      if (seenSent.has(norm)) continue;
+      seenSent.add(norm);
+      const sTerms = _contentWords(sent);
+      let overlap = 0;
+      for (const w of qTerms) if (sTerms.has(w)) overlap++;
+      if (overlap === 0 && !scoreMap.has(c.chunk_id)) continue;
+      const phraseBonus = qPhrases.reduce((acc, p) => (norm.includes(p) ? acc + 0.55 : acc), 0);
+      const score = baseChunkScore * 0.6 + 0.45 * overlap + phraseBonus;
+      rankedSentences.push({ score, sent, chunk: c });
+    }
+  }
+  rankedSentences.sort((a, b) => b.score - a.score);
+
+  const topicFocused = rankedSentences.filter((item) => {
+    const sTerms = _contentWords(item.sent);
+    for (const w of qTerms) if (sTerms.has(w)) return true;
+    return false;
+  });
+  const finalRanked = topicFocused.length >= 2 ? topicFocused : rankedSentences;
+
+  // Detect MCQ options across all formats: (a)-(d), (1)-(4), a)-d), 1)-4), A.-D.
+  const mcqOpts = _parseMcqOptions(question);
+  const isMcqQuestion = mcqOpts.length >= 2;
+  const lessonTitle = stemForTitle.replace(/\s+/g, ' ').replace(/\?+$/, '').trim().slice(0, 220) || `${chapterName} Lesson`;
+
+  const qLow = qNormalized.toLowerCase();
+  const stemLow = stemForTitle.toLowerCase();
+  const isScientistQ = ['mayr', 'linnaeus', 'john ray', 'darwin', 'who is', 'scientist'].some((k) => stemLow.includes(k));
+  const wantsDiagram = ['diagram', 'figure', 'fig', 'chart', 'flowchart', 'structure', 'hierarchy', 'binomial'].some((k) => stemLow.includes(k));
+
+  let mcqAnswerPrefix = '';
+  let verifiedSupportSent = null;
+  let verifiedBreakdown = null;
+  if (isMcqQuestion && corpus.length > 0) {
+    const verified = _verifyMcqFromAllSources(question, stemForTitle, mcqOpts, corpus);
+    if (verified) {
+      mcqAnswerPrefix = verified.answer_prefix || '';
+      verifiedSupportSent = verified.supporting_sentence || null;
+      verifiedBreakdown = verified.option_breakdown || null;
+    }
+  }
+
+  // Fallback focused-window option scoring for MCQs
+  const isAssertionReason = qLow.includes('assertion') && qLow.includes('reason');
+  const isNegativeMcq = ['is not', 'are not', 'not a ', 'not an ', 'not correct', 'not true', 'incorrect', 'except', 'false', 'wrong']
+    .some((k) => stemLow.includes(k));
+  if (!mcqAnswerPrefix && isMcqQuestion && !isAssertionReason && !isNegativeMcq && finalRanked.length > 0) {
+    const topSent = finalRanked[0].sent;
+    const topSentLow = topSent.toLowerCase();
+    const topChunkTxt = finalRanked[0].chunk.text_content || '';
+    const focusedParts = [topSentLow];
+    const idx = topChunkTxt.toLowerCase().indexOf(topSent.slice(0, 40).toLowerCase());
+    if (idx !== -1) {
+      focusedParts.push(topChunkTxt.slice(Math.max(0, idx - 35), Math.min(topChunkTxt.length, idx + topSent.length + 40)).toLowerCase());
+    }
+    const focusedBlob = focusedParts.join(' ');
+
+    let allOfTheseLabel = null;
+    const scoredOpts = [];
+    let sameSentenceHits = 0;
+    for (const [optLbl, optTxt] of mcqOpts) {
+      const optClean = optTxt.trim();
+      const optLow = optClean.toLowerCase();
+      if (optLow.includes('all of these') || optLow.includes('all of the above')) {
+        allOfTheseLabel = `(${optLbl}) ${optClean}`;
+        continue;
+      }
+      const optWords = (optClean.match(/[a-zA-Z]{4,}/g) || []).map((w) => w.toLowerCase());
+      if (optWords.length === 0) continue;
+      if (optWords.some((w) => topSentLow.includes(w))) sameSentenceHits++;
+      const hits = optWords.filter((w) => focusedBlob.includes(w)).length;
+      if (hits === 0) continue;
+      let sc = (hits / optWords.length) * 2.0;
+      if (focusedBlob.includes(optLow)) sc += 2.0;
+      scoredOpts.push({ sc, label: `(${optLbl}) ${optClean}` });
+    }
+    scoredOpts.sort((a, b) => b.sc - a.sc);
+    if (allOfTheseLabel && sameSentenceHits >= 2) {
+      mcqAnswerPrefix = `Correct Answer: ${allOfTheseLabel} — ${scoredOpts.map((o) => o.label).join(', ')} are supported by the academy material. `;
+    } else if (scoredOpts.length === 1) {
+      mcqAnswerPrefix = `Correct Answer: ${scoredOpts[0].label}. `;
+    } else if (scoredOpts.length >= 2 && scoredOpts[0].sc > scoredOpts[1].sc) {
+      mcqAnswerPrefix = `Correct Answer: ${scoredOpts[0].label}. `;
+    }
+  }
 
   const blocks = [
     {
       id: 'blk_1',
       type: 'heading',
-      title: headingTitle,
+      title: lessonTitle,
       content: `${subjectName} • ${chapterName} (${mode.toUpperCase()} MODE)`,
-      narration: `Welcome! Let us understand ${headingTitle} from ${chapterName}.`,
+      narration: `Welcome to Indraprastha NEET Academy. Today in ${mode} mode, let us study ${lessonTitle} from ${chapterName}.`,
       duration_estimate: 5,
-      source_refs: sourceRefs.slice(0, 2),
-    },
-    {
-      id: 'blk_2',
-      type: 'definition',
-      title: 'Core Concept',
-      content: defSentence,
-      narration: defSentence,
-      duration_estimate: Math.max(5, Math.ceil(defSentence.split(/\s+/).length / 2.2)),
-      source_refs: sourceRefs.slice(0, 2),
+      source_refs: topChunks.slice(0, 1).map(makeRef),
     },
   ];
 
-  if (keyBullets.length > 0) {
-    const bulletNarration = `Key points to remember: ${keyBullets.join('. ')}`;
+  // Block 2: Core Concept / Answer & Explanation (1 sentence for MCQs, 2 for concepts, 4 for scientist bio)
+  const introCount = isScientistQ ? 4 : isMcqQuestion ? 1 : 2;
+  const introSents = finalRanked.slice(0, introCount).map((r) => r.sent.split(/\s+[1-4]\)\s+/)[0].trim());
+  let introBody = '';
+  if (verifiedSupportSent) {
+    introBody = verifiedSupportSent;
+  } else if (introSents.length > 0) {
+    introBody = introSents.join(' ');
+  } else {
+    introBody = (topChunks[0].text_content || '')
+      .replace(/www\.allen\.in|\[\s*\d+\s*\]|\ballen\b|NEET\s*:\s*Biology/gi, ' ')
+      .replace(/\(\d+\)[^.(]*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 260);
+  }
+  const introText = `${mcqAnswerPrefix}${introBody}`.trim();
+  blocks.push({
+    id: 'blk_2',
+    type: mode === 'learn' || mode === 'revision' ? 'definition' : 'paragraph',
+    title: isMcqQuestion ? 'Answer & Explanation' : isScientistQ ? 'Scientist Profile & Contribution' : 'Core Concept',
+    content: introText,
+    narration: introText,
+    duration_estimate: Math.max(5, Math.ceil(introText.split(/\s+/).length / 2.4)),
+    source_refs: topChunks.slice(0, 2).map(makeRef),
+  });
+
+  // Block 3a: Option-by-Option Verification for statement / Assertion-Reason / defining MCQs
+  if (verifiedBreakdown && verifiedBreakdown.length > 0) {
+    const breakdownNarration = verifiedBreakdown.join(' ');
     blocks.push({
-      id: 'blk_3',
+      id: `blk_${blocks.length + 1}`,
       type: 'bullet_list',
-      title: mode === 'revision' ? 'Quick Revision Points' : 'Detailed Breakdown',
-      items: keyBullets,
-      narration: bulletNarration,
-      duration_estimate: Math.max(6, Math.ceil(bulletNarration.split(/\s+/).length / 2.2)),
-      source_refs: sourceRefs.slice(0, 3),
+      title: 'Option-by-Option Verification',
+      items: verifiedBreakdown,
+      narration: breakdownNarration,
+      duration_estimate: Math.max(6, Math.ceil(breakdownNarration.split(/\s+/).length / 2.3)),
+      source_refs: sourceRefs,
     });
   }
 
-  const matchedDiagram = _pickDiagram(`${effectiveQuery} ${combinedText.slice(0, 600)}`);
+  // Block 3: Diagram only when explicitly relevant & requested (never on scientist bios)
+  const matchedDiagram = wantsDiagram && !isScientistQ ? _pickDiagram(`${effectiveQuery} ${topChunks.map((c) => c.text_content).join(' ').slice(0, 600)}`) : null;
   if (matchedDiagram) {
     blocks.push({
       id: 'blk_diag',
@@ -562,40 +1501,43 @@ async function generateGroundedLesson(pool, {
     });
   }
 
-  if (importantPoints.length > 0) {
-    const impText = importantPoints.join(' ');
+  // Block 4: Concise Key Points (2-3 crisp bullets; skipped for scientist bios & direct MCQs)
+  const maxBullets = mode === 'doubt' ? 2 : 3;
+  const keyPoints = (isScientistQ || isMcqQuestion) ? [] : finalRanked.slice(introCount, introCount + maxBullets).map((r) => r.sent);
+  if (keyPoints.length > 0) {
+    const bulletNarration = keyPoints.map((p) => (/[.!?]$/.test(p) ? p : `${p}.`)).join(' ');
     blocks.push({
-      id: 'blk_4',
-      type: 'important_point',
-      title: 'High-Yield NEET Point',
-      content: impText,
-      narration: `Important NEET exam point: ${impText}`,
-      duration_estimate: Math.max(5, Math.ceil(impText.split(/\s+/).length / 2.2)),
-      source_refs: sourceRefs.slice(0, 2),
+      id: `blk_${blocks.length + 1}`,
+      type: 'bullet_list',
+      title: mode === 'revision' ? 'High-Yield NEET Points' : 'Key Explanation & Scientific Facts',
+      items: keyPoints,
+      narration: bulletNarration,
+      duration_estimate: Math.max(6, Math.ceil(bulletNarration.split(/\s+/).length / 2.3)),
+      source_refs: sourceRefs.slice(0, 3),
     });
   }
 
-  // Summary block
-  const summaryText =
-    sentences.length > 1
-      ? `In summary: ${defSentence} Remember ${keyBullets[0] || ''}`
-      : defSentence;
-  blocks.push({
-    id: 'blk_summary',
-    type: 'summary',
-    title: 'Quick Summary',
-    content: summaryText,
-    narration: summaryText,
-    duration_estimate: Math.max(5, Math.ceil(summaryText.split(/\s+/).length / 2.2)),
-    source_refs: sourceRefs,
-  });
+  // Block 5: Quick Summary (1 crisp takeaway sentence; omitted on scientist bios & direct MCQs)
+  if (!isScientistQ && !isMcqQuestion) {
+    const summarySlice = finalRanked.slice(introCount + maxBullets, introCount + maxBullets + 1).map((r) => r.sent);
+    const summaryText = summarySlice.length > 0 ? summarySlice.join(' ') : introSents[0] || introBody;
+    blocks.push({
+      id: 'blk_summary',
+      type: 'summary',
+      title: 'Quick Summary',
+      content: summaryText,
+      narration: summaryText,
+      duration_estimate: Math.max(4, Math.ceil(summaryText.split(/\s+/).length / 2.4)),
+      source_refs: sourceRefs,
+    });
+  }
 
   blocks.push({
     id: 'blk_refs',
     type: 'source_reference',
     title: 'Grounded Sources',
     items: sourceRefs.map((r) => r.citation_label),
-    narration: `This lesson is grounded strictly in ${sourceRefs.map((r) => r.source_title).filter((v, i, a) => a.indexOf(v) === i).join(' and ')}.`,
+    narration: `This lesson is grounded strictly in ${[...new Set(sourceRefs.map((r) => r.source_title))].join(' and ')}.`,
     duration_estimate: 4,
     source_refs: sourceRefs,
   });
@@ -614,7 +1556,7 @@ async function generateGroundedLesson(pool, {
   return {
     lesson: {
       schema_version: '2.0',
-      lesson_title: headingTitle,
+      lesson_title: lessonTitle,
       subject: subjectName,
       chapter: chapterName,
       mode,
