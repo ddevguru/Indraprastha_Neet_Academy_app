@@ -301,6 +301,95 @@ async function ensureNaAiSchemaAndSeed(pool) {
       }
     }
 
+    // Seed Organic Chemistry Module 03 if Chemistry has no knowledge sources yet
+    const chemSubj = await pool.query(`SELECT id FROM naai_subjects WHERE slug = 'chemistry' LIMIT 1`);
+    if (chemSubj.rows.length > 0) {
+      const chemSubjectId = chemSubj.rows[0].id;
+      const chemSrcCount = await pool.query(
+        'SELECT COUNT(*) FROM naai_knowledge_sources WHERE subject_id = $1 AND is_deleted = FALSE',
+        [chemSubjectId]
+      );
+      if (parseInt(chemSrcCount.rows[0].count, 10) === 0) {
+        const chemSeedPath = path.join(__dirname, '../../data/naai_seed_chem.json');
+        if (fs.existsSync(chemSeedPath)) {
+          const chemBundle = JSON.parse(fs.readFileSync(chemSeedPath, 'utf8'));
+          const clsRes = await pool.query(
+            `SELECT id FROM naai_classes WHERE subject_id = $1 ORDER BY id ASC LIMIT 1`,
+            [chemSubjectId]
+          );
+          const classId = clsRes.rows[0]?.id;
+          let chRes = await pool.query(
+            `SELECT id FROM naai_chapters WHERE subject_id = $1 AND name ILIKE '%Classification & Nomenclature%' LIMIT 1`,
+            [chemSubjectId]
+          );
+          if (chRes.rows.length === 0 && classId) {
+            chRes = await pool.query(
+              `INSERT INTO naai_chapters (subject_id, class_id, chapter_number, name, description, is_enabled)
+               VALUES ($1, $2, 2, 'Organic Chemistry: Classification & Nomenclature', 'IUPAC Name System, Bond Line Notation & Cyclic Compounds', TRUE)
+               RETURNING id`,
+              [chemSubjectId, classId]
+            );
+          }
+          const chapterId = chRes.rows[0]?.id;
+          if (classId && chapterId && Array.isArray(chemBundle)) {
+            for (const item of chemBundle) {
+              const insSrc = await pool.query(
+                `INSERT INTO naai_knowledge_sources (
+                   title, source_type, subject_id, class_id, chapter_id, description, tags,
+                   source_url, processing_status, is_published, published_at
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Ready', TRUE, CURRENT_TIMESTAMP)
+                 RETURNING id`,
+                [
+                  item.title,
+                  item.source_type || 'pdf',
+                  chemSubjectId,
+                  classId,
+                  chapterId,
+                  item.description || '',
+                  JSON.stringify(item.tags || []),
+                  item.source_url || null,
+                ]
+              );
+              const sourceId = insSrc.rows[0].id;
+              const chunks = Array.isArray(item.chunks) ? item.chunks : [];
+              for (const ch of chunks) {
+                const txt = (ch.text_content || '').trim();
+                if (!txt) continue;
+                await pool.query(
+                  `INSERT INTO naai_content_chunks (
+                     source_id, subject_id, class_id, chapter_id, content_type,
+                     text_content, page_number, timestamp_start, timestamp_end, token_count, tsv, is_active
+                   ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, to_tsvector('english', $6), TRUE)`,
+                  [
+                    sourceId,
+                    chemSubjectId,
+                    classId,
+                    chapterId,
+                    ch.content_type || 'text',
+                    txt,
+                    ch.page_number || null,
+                    ch.timestamp_start || null,
+                    ch.timestamp_end || null,
+                    ch.token_count || txt.split(/\s+/).length,
+                  ]
+                );
+              }
+              await pool.query(
+                `INSERT INTO naai_processing_jobs (source_id, job_type, status, progress_percent, stats_json, completed_at)
+                 VALUES ($1, 'seed_bundle', 'Completed', 100, $2, CURRENT_TIMESTAMP)`,
+                [sourceId, JSON.stringify({ chunks_created: chunks.length })]
+              );
+              await pool.query(
+                `INSERT INTO naai_training_logs (source_id, level, stage, message)
+                 VALUES ($1, 'INFO', 'complete', $2)`,
+                [sourceId, `Auto-seeded ${chunks.length} grounded chunks for ${item.title}`]
+              );
+            }
+          }
+        }
+      }
+    }
+
     _schemaReady = true;
   } catch (err) {
     console.error('[NAAI_SCHEMA_ERROR]', err);
@@ -363,12 +452,16 @@ function _parseMcqOptions(question) {
   return [];
 }
 
-async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, includeUnpublished = false, limit = 6 }) {
+async function hybridRetrieve(pool, { question, subjectId = null, classId = null, chapterId = null, includeUnpublished = false, limit = 6 }) {
   const searchStem = _stripMcqOptionsForSearch(question);
-  const params = [searchStem, subjectId];
-  let where = `c.is_active = TRUE AND ks.is_deleted = FALSE AND c.subject_id = $2`;
+  const params = [searchStem];
+  let where = `c.is_active = TRUE AND ks.is_deleted = FALSE`;
   if (!includeUnpublished) {
     where += ` AND ks.is_published = TRUE`;
+  }
+  if (subjectId) {
+    params.push(subjectId);
+    where += ` AND c.subject_id = $${params.length}`;
   }
   if (classId) {
     params.push(classId);
@@ -393,11 +486,15 @@ async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, i
     .slice(0, 6);
 
   const ftsRes = await pool.query(
-    `SELECT c.id as chunk_id, c.source_id, ks.title as source_title, ks.source_type,
+    `SELECT c.id as chunk_id, c.source_id, c.subject_id, c.chapter_id,
+            subj.name as subject_name, ch.name as chapter_name,
+            ks.title as source_title, ks.source_type,
             c.content_type, c.text_content, c.page_number, c.timestamp_start,
             ts_rank(c.tsv, plainto_tsquery('english', $1)) as fts_score
      FROM naai_content_chunks c
      JOIN naai_knowledge_sources ks ON ks.id = c.source_id
+     LEFT JOIN naai_subjects subj ON subj.id = c.subject_id
+     LEFT JOIN naai_chapters ch ON ch.id = c.chapter_id
      WHERE ${where}
        AND c.tsv @@ plainto_tsquery('english', $1)
      ORDER BY fts_score DESC
@@ -409,18 +506,35 @@ async function hybridRetrieve(pool, { question, subjectId, classId, chapterId, i
 
   // Fallback keyword search if FTS returned < 3 chunks
   if (rows.length < 3 && keywords.length > 0) {
-    const kwParams = [...params.slice(1)]; // without $1 question
+    const kwParams = [];
+    let whereKw = `c.is_active = TRUE AND ks.is_deleted = FALSE`;
+    if (!includeUnpublished) whereKw += ` AND ks.is_published = TRUE`;
+    if (subjectId) {
+      kwParams.push(subjectId);
+      whereKw += ` AND c.subject_id = $${kwParams.length}`;
+    }
+    if (classId) {
+      kwParams.push(classId);
+      whereKw += ` AND c.class_id = $${kwParams.length}`;
+    }
+    if (chapterId) {
+      kwParams.push(chapterId);
+      whereKw += ` AND c.chapter_id = $${kwParams.length}`;
+    }
     const kwConds = keywords.map((kw) => {
       kwParams.push(`%${kw}%`);
       return `c.text_content ILIKE $${kwParams.length}`;
     });
-    const whereKw = where.replace(/\$2/g, '$1').replace(/\$3/g, '$2').replace(/\$4/g, '$3');
     const kwRes = await pool.query(
-      `SELECT c.id as chunk_id, c.source_id, ks.title as source_title, ks.source_type,
+      `SELECT c.id as chunk_id, c.source_id, c.subject_id, c.chapter_id,
+              subj.name as subject_name, ch.name as chapter_name,
+              ks.title as source_title, ks.source_type,
               c.content_type, c.text_content, c.page_number, c.timestamp_start,
               0.25 as fts_score
        FROM naai_content_chunks c
        JOIN naai_knowledge_sources ks ON ks.id = c.source_id
+       LEFT JOIN naai_subjects subj ON subj.id = c.subject_id
+       LEFT JOIN naai_chapters ch ON ch.id = c.chapter_id
        WHERE ${whereKw} AND (${kwConds.join(' OR ')})
        LIMIT ${limit * 2}`,
       kwParams
@@ -556,10 +670,14 @@ function _splitCleanSentences(text) {
   return out;
 }
 
-async function _loadSubjectCorpus(pool, { subjectId, classId, chapterId, includeUnpublished = false }) {
-  const params = [subjectId];
-  let where = `c.is_active = TRUE AND ks.is_deleted = FALSE AND c.subject_id = $1`;
+async function _loadSubjectCorpus(pool, { subjectId = null, classId = null, chapterId = null, includeUnpublished = false }) {
+  const params = [];
+  let where = `c.is_active = TRUE AND ks.is_deleted = FALSE`;
   if (!includeUnpublished) where += ` AND ks.is_published = TRUE`;
+  if (subjectId) {
+    params.push(subjectId);
+    where += ` AND c.subject_id = $${params.length}`;
+  }
   if (classId) {
     params.push(classId);
     where += ` AND c.class_id = $${params.length}`;
@@ -1235,15 +1353,18 @@ function _pickDiagram(text) {
 async function generateGroundedLesson(pool, {
   question,
   mode = 'learn',
-  subjectId,
-  classId,
-  chapterId,
+  subjectId = null,
+  classId = null,
+  chapterId = null,
   includeUnpublished = false,
   recentMessages = [],
 }) {
-  const subjRes = await pool.query('SELECT name FROM naai_subjects WHERE id = $1', [subjectId]);
-  const subjectName = subjRes.rows[0]?.name || 'Biology';
-  let chapterName = 'Selected Chapter';
+  let subjectName = 'NEET Syllabus';
+  if (subjectId) {
+    const subjRes = await pool.query('SELECT name FROM naai_subjects WHERE id = $1', [subjectId]);
+    if (subjRes.rows[0]?.name) subjectName = subjRes.rows[0].name;
+  }
+  let chapterName = 'All Chapters';
   if (chapterId) {
     const chRes = await pool.query('SELECT name FROM naai_chapters WHERE id = $1', [chapterId]);
     if (chRes.rows[0]?.name) chapterName = chRes.rows[0].name;
@@ -1272,6 +1393,13 @@ async function generateGroundedLesson(pool, {
     });
     if (chunks.length > 0) effectiveChapterId = null;
   }
+
+  if (chunks.length > 0) {
+    if (!subjectId && chunks[0].subject_name) subjectName = chunks[0].subject_name;
+    if (!chapterId && chunks[0].chapter_name) chapterName = chunks[0].chapter_name;
+  }
+
+  const matchedSubjectId = subjectId || chunks[0]?.subject_id || null;
 
   if (chunks.length === 0) {
     return {
@@ -1305,7 +1433,7 @@ async function generateGroundedLesson(pool, {
   }
 
   const corpus = await _loadSubjectCorpus(pool, {
-    subjectId,
+    subjectId: matchedSubjectId,
     classId: effectiveChapterId ? classId : null,
     chapterId: effectiveChapterId,
     includeUnpublished,

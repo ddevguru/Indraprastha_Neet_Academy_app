@@ -110,23 +110,24 @@ class NaAiRepository {
 
   Future<({int conversationId, NaAiStructuredLesson lesson})> sendChat({
     required String question,
-    required int subjectId,
+    int? subjectId,
     int? classId,
     int? chapterId,
     String mode = 'learn',
     int? conversationId,
   }) async {
+    final payload = <String, dynamic>{
+      'question': question,
+      'mode': mode,
+      'subject_id': ?subjectId,
+      'class_id': ?classId,
+      'chapter_id': ?chapterId,
+      'conversation_id': ?conversationId,
+    };
     final res = await http.post(
       Uri.parse('$baseUrl/na-ai/student/chat'),
       headers: await _headers(),
-      body: jsonEncode({
-        'question': question,
-        'subject_id': subjectId,
-        'class_id': classId,
-        'chapter_id': chapterId,
-        'mode': mode,
-        'conversation_id': conversationId,
-      }),
+      body: jsonEncode(payload),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       String msg = 'Failed to generate NA AI lesson (${res.statusCode})';

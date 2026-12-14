@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 import '../../../theme/app_tokens.dart';
 import '../models/na_ai_models.dart';
@@ -17,19 +18,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
   final _repo = NaAiRepository();
   final _questionCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _tts = FlutterTts();
 
   bool _loadingInit = true;
   bool _sending = false;
   String? _error;
 
-  List<NaAiSubject> _subjects = [];
-  List<NaAiClass> _classes = [];
-  List<NaAiChapter> _chapters = [];
   List<NaAiConversationSummary> _conversations = [];
-
-  int? _selectedSubjectId;
-  int? _selectedClassId;
-  int? _selectedChapterId;
   String _mode = 'learn'; // learn | doubt | revision
 
   int? _activeConvId;
@@ -41,16 +36,65 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   Timer? _autoStepTimer;
   bool _autoPlaying = false;
+  bool _voiceEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    _initTts();
     _loadInitial();
+  }
+
+  Future<void> _initTts() async {
+    try {
+      await _tts.setLanguage('en-IN');
+      await _tts.setSpeechRate(0.50);
+      await _tts.setPitch(1.05);
+      await _tts.setVolume(1.0);
+      final voices = await _tts.getVoices;
+      if (voices is List) {
+        Map<String, String>? chosen;
+        for (final v in voices) {
+          if (v is Map) {
+            final name = (v['name'] ?? '').toString().toLowerCase();
+            final locale = (v['locale'] ?? '').toString().toLowerCase();
+            if (locale.contains('en-in') || locale.contains('en_in') || name.contains('india')) {
+              final mapVoice = {
+                'name': (v['name'] ?? '').toString(),
+                'locale': (v['locale'] ?? '').toString(),
+              };
+              if (name.contains('female') || name.contains('in-x-ene') || name.contains('in-x-end')) {
+                chosen = mapVoice;
+                break;
+              }
+              chosen ??= mapVoice;
+            }
+          }
+        }
+        if (chosen != null) {
+          await _tts.setVoice(chosen);
+        }
+      }
+      _tts.setCompletionHandler(() {
+        if (!mounted || !_autoPlaying || _activeLesson == null) return;
+        if (_activeBlockIndex + 1 < _activeLesson!.blocks.length) {
+          final nextIdx = _activeBlockIndex + 1;
+          setState(() {
+            if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
+            _activeBlockIndex = nextIdx;
+          });
+          _speakBlock(nextIdx);
+        } else {
+          setState(() => _autoPlaying = false);
+        }
+      });
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _autoStepTimer?.cancel();
+    _tts.stop();
     _questionCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -62,33 +106,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        _repo.fetchSubjects(),
-        _repo.fetchConversations(),
-      ]);
-      final subjs = results[0] as List<NaAiSubject>;
-      final convs = results[1] as List<NaAiConversationSummary>;
-
-      int? subjId;
-      if (subjs.isNotEmpty) {
-        final bio = subjs.firstWhere(
-          (s) => s.slug == 'biology',
-          orElse: () => subjs.first,
-        );
-        subjId = bio.id;
-      }
-
+      final convs = await _repo.fetchConversations();
       if (!mounted) return;
       setState(() {
-        _subjects = subjs;
         _conversations = convs;
-        _selectedSubjectId = subjId;
         _loadingInit = false;
       });
-
-      if (subjId != null) {
-        await _loadClassesAndChapters(subjId);
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -98,36 +121,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
     }
   }
 
-  Future<void> _loadClassesAndChapters(int subjectId) async {
-    try {
-      final clsList = await _repo.fetchClasses(subjectId);
-      final classId = clsList.isNotEmpty ? clsList.first.id : null;
-      final chList = await _repo.fetchChapters(subjectId, classId: classId);
-      if (!mounted) return;
-      setState(() {
-        _classes = clsList;
-        _selectedClassId = classId;
-        _chapters = chList;
-        _selectedChapterId = chList.isNotEmpty ? chList.first.id : null;
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _onClassChanged(int classId) async {
-    if (_selectedSubjectId == null) return;
-    setState(() => _selectedClassId = classId);
-    try {
-      final chList = await _repo.fetchChapters(_selectedSubjectId!, classId: classId);
-      if (!mounted) return;
-      setState(() {
-        _chapters = chList;
-        _selectedChapterId = chList.isNotEmpty ? chList.first.id : null;
-      });
-    } catch (_) {}
-  }
-
   void _startNewChat() {
     _autoStepTimer?.cancel();
+    _tts.stop();
     setState(() {
       _activeConvId = null;
       _activeLesson = null;
@@ -140,6 +136,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
   }
 
   Future<void> _openConversation(int convId) async {
+    _autoStepTimer?.cancel();
+    await _tts.stop();
     try {
       final msgs = await _repo.fetchConversationMessages(convId);
       final lastWithLesson = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
@@ -164,11 +162,33 @@ class _NaAiScreenState extends State<NaAiScreen> {
     }
   }
 
+  Future<void> _speakBlock(int index) async {
+    if (!_voiceEnabled || _activeLesson == null || index < 0 || index >= _activeLesson!.blocks.length) return;
+    final blk = _activeLesson!.blocks[index];
+    final text = blk.narration.trim().isNotEmpty ? blk.narration.trim() : (blk.content ?? '').trim();
+    if (text.isEmpty) {
+      if (_autoPlaying && index + 1 < _activeLesson!.blocks.length) {
+        final nextIdx = index + 1;
+        setState(() {
+          if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
+          _activeBlockIndex = nextIdx;
+        });
+        _speakBlock(nextIdx);
+      }
+      return;
+    }
+    try {
+      await _tts.stop();
+      await _tts.speak(text);
+    } catch (_) {}
+  }
+
   Future<void> _sendQuestion([String? preset]) async {
     final q = (preset ?? _questionCtrl.text).trim();
-    if (q.isEmpty || _selectedSubjectId == null || _sending) return;
+    if (q.isEmpty || _sending) return;
 
     _autoStepTimer?.cancel();
+    await _tts.stop();
     setState(() {
       _sending = true;
       _error = null;
@@ -179,9 +199,6 @@ class _NaAiScreenState extends State<NaAiScreen> {
     try {
       final res = await _repo.sendChat(
         question: q,
-        subjectId: _selectedSubjectId!,
-        classId: _selectedClassId,
-        chapterId: _selectedChapterId,
         mode: _mode,
         conversationId: _activeConvId,
       );
@@ -209,8 +226,16 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   void _startAutoStepReveal() {
     _autoStepTimer?.cancel();
-    if (_activeLesson == null || _activeLesson!.blocks.length <= 1) return;
+    if (_activeLesson == null || _activeLesson!.blocks.isEmpty) return;
     setState(() => _autoPlaying = true);
+    if (_voiceEnabled) {
+      _speakBlock(_activeBlockIndex);
+      return;
+    }
+    if (_activeLesson!.blocks.length <= 1) {
+      setState(() => _autoPlaying = false);
+      return;
+    }
     _autoStepTimer = Timer.periodic(const Duration(seconds: 3), (t) {
       if (!mounted || _activeLesson == null) {
         t.cancel();
@@ -314,6 +339,18 @@ class _NaAiScreenState extends State<NaAiScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: _voiceEnabled ? 'Mute Indian English Voice' : 'Enable Indian English Voice',
+            icon: Icon(_voiceEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+            onPressed: () {
+              setState(() => _voiceEnabled = !_voiceEnabled);
+              if (!_voiceEnabled) {
+                _tts.stop();
+              } else if (_activeLesson != null) {
+                _speakBlock(_activeBlockIndex);
+              }
+            },
+          ),
+          IconButton(
             tooltip: 'Chat History',
             icon: const Icon(Icons.history_rounded),
             onPressed: _showHistorySheet,
@@ -329,82 +366,32 @@ class _NaAiScreenState extends State<NaAiScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                // Curriculum & Mode Selector Bar
+                // Compact Mode Selector Bar (ChatGPT-style direct asking across all subjects)
                 Container(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF171A22) : const Color(0xFFF8FAFC),
                     border: Border(
                       bottom: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
                     ),
                   ),
-                  child: Column(
+                  child: Row(
                     children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            DropdownButton<int>(
-                              value: _selectedSubjectId,
-                              underline: const SizedBox.shrink(),
-                              items: _subjects
-                                  .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _selectedSubjectId = v);
-                                  _loadClassesAndChapters(v);
-                                }
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            if (_classes.isNotEmpty)
-                              DropdownButton<int>(
-                                value: _selectedClassId,
-                                underline: const SizedBox.shrink(),
-                                items: _classes
-                                    .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  if (v != null) _onClassChanged(v);
-                                },
-                              ),
-                            const SizedBox(width: 8),
-                            if (_chapters.isNotEmpty)
-                              DropdownButton<int>(
-                                value: _selectedChapterId,
-                                underline: const SizedBox.shrink(),
-                                items: _chapters
-                                    .map((ch) => DropdownMenuItem(
-                                          value: ch.id,
-                                          child: Text('Ch ${ch.chapterNumber}: ${ch.name}'),
-                                        ))
-                                    .toList(),
-                                onChanged: (v) => setState(() => _selectedChapterId = v),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          for (final m in [('learn', 'Learn'), ('doubt', 'Doubt'), ('revision', 'Revision')])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(m.$2, style: const TextStyle(fontSize: 12)),
-                                selected: _mode == m.$1,
-                                selectedColor: const Color(0xFFFF5A00).withValues(alpha: 0.2),
-                                onSelected: (_) => setState(() => _mode = m.$1),
-                              ),
-                            ),
-                          const Spacer(),
-                          FilterChip(
-                            label: const Text('Citations', style: TextStyle(fontSize: 11.5)),
-                            selected: _showCitations,
-                            onSelected: (v) => setState(() => _showCitations = v),
+                      for (final m in [('learn', 'Learn'), ('doubt', 'Doubt'), ('revision', 'Revision')])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(m.$2, style: const TextStyle(fontSize: 12)),
+                            selected: _mode == m.$1,
+                            selectedColor: const Color(0xFFFF5A00).withValues(alpha: 0.2),
+                            onSelected: (_) => setState(() => _mode = m.$1),
                           ),
-                        ],
+                        ),
+                      const Spacer(),
+                      FilterChip(
+                        label: const Text('Citations', style: TextStyle(fontSize: 11.5)),
+                        selected: _showCitations,
+                        onSelected: (v) => setState(() => _showCitations = v),
                       ),
                     ],
                   ),
@@ -447,8 +434,15 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                       onPressed: () {
                                         if (_autoPlaying) {
                                           _autoStepTimer?.cancel();
+                                          _tts.stop();
                                           setState(() => _autoPlaying = false);
                                         } else {
+                                          if (_activeBlockIndex >= _activeLesson!.blocks.length - 1) {
+                                            setState(() {
+                                              _activeBlockIndex = 0;
+                                              _visibleCount = 1;
+                                            });
+                                          }
                                           _startAutoStepReveal();
                                         }
                                       },
@@ -486,7 +480,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 visibleCount: _visibleCount,
                                 activeBlockIndex: _activeBlockIndex,
                                 showCitations: _showCitations,
-                                onSelectBlock: (idx) => setState(() => _activeBlockIndex = idx),
+                                onSelectBlock: (idx) {
+                                  setState(() => _activeBlockIndex = idx);
+                                  if (_voiceEnabled) _speakBlock(idx);
+                                },
                               ),
 
                               const SizedBox(height: 12),
@@ -574,10 +571,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   Widget _buildWelcomeState() {
     const samples = [
+      'Which of the following organisms do not reproduce? (a) Mules (b) Worker bees (c) Infertile human couples (d) All of these',
+      'What is IUPAC nomenclature of organic compounds?',
       'Explain Binomial Nomenclature with rules and Mangifera indica example',
       'What is Taxonomic Hierarchy? Show all 7 categories',
-      'What are the defining characteristics of living organisms?',
-      'Explain Taxonomy vs Systematics',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,7 +604,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
               ),
               SizedBox(height: 8),
               Text(
-                'Ask any question from your uploaded NCERT & Academy notes. NA AI generates an interactive whiteboard lesson with diagrams, high-yield NEET points, and exact page citations.',
+                'Ask any Biology, Chemistry, or Physics question directly like ChatGPT. NA AI answers from NCERT & Academy notes with Indian English voice narration and whiteboard citations.',
                 style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
               ),
             ],

@@ -169,10 +169,7 @@ router.post('/student/chat', userAuth, async (req, res) => {
     if (!question || !String(question).trim()) {
       return res.status(400).json({ error: 'Question is required' });
     }
-    const subjId = parseInt(subject_id, 10);
-    if (!subjId) {
-      return res.status(400).json({ error: 'subject_id is required' });
-    }
+    const subjId = subject_id ? parseInt(subject_id, 10) : null;
 
     let convId = conversation_id ? parseInt(conversation_id, 10) : null;
     if (convId) {
