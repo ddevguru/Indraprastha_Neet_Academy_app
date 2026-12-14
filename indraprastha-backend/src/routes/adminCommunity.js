@@ -764,7 +764,30 @@ router.get('/teachers/live-screens', async (_req, res) => {
 router.get('/teachers/:teacherId/live-screen', async (req, res) => {
   try {
     const teacherId = parseInt(req.params.teacherId, 10);
+    const sinceVersion = parseInt(req.query.sinceVersion, 10) || 0;
     const mem = getTeacherFrame(teacherId);
+
+    if (mem && sinceVersion > 0 && mem.frameVersion === sinceVersion) {
+      const ageSec = mem.updatedAt ? (Date.now() - new Date(mem.updatedAt).getTime()) / 1000 : 999999;
+      return res.json({
+        success: true,
+        unchanged: true,
+        teacher: {
+          teacherId,
+          currentScreen: mem.currentScreen,
+          currentActivity: mem.currentActivity,
+          frameBase64: '',
+          frameVersion: mem.frameVersion,
+          frameWidth: mem.frameWidth,
+          frameHeight: mem.frameHeight,
+          appState: mem.appState,
+          isLive: ageSec <= 25 && mem.appState === 'active',
+          secondsAgo: Math.max(0, Math.round(ageSec)),
+          updatedAt: mem.updatedAt,
+        },
+      });
+    }
+
     const { rows } = await pool.query(
       `SELECT
          tp.id as teacher_id, tp.teacher_code, tp.display_name, tp.email,
@@ -797,6 +820,7 @@ router.get('/teachers/:teacherId/live-screen', async (req, res) => {
         currentScreen: useMem ? mem.currentScreen : (r.current_screen || 'Not Started'),
         currentActivity: useMem ? mem.currentActivity : (r.current_activity || ''),
         frameBase64: useMem ? mem.frameBase64 : (r.frame_base64 || ''),
+        frameVersion: useMem ? (mem.frameVersion || 1) : 1,
         frameWidth: useMem ? mem.frameWidth : (r.frame_width || 0),
         frameHeight: useMem ? mem.frameHeight : (r.frame_height || 0),
         appState,

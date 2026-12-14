@@ -981,30 +981,40 @@ router.post('/screen-cast', teacherAuth, async (req, res) => {
       appState: String(appState).slice(0, 40),
     });
 
-    await pool.query(
-      `INSERT INTO teacher_live_screens (
-         teacher_id, current_screen, current_activity, frame_base64, frame_width, frame_height, app_state, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
-       ON CONFLICT (teacher_id) DO UPDATE SET
-         current_screen = EXCLUDED.current_screen,
-         current_activity = EXCLUDED.current_activity,
-         frame_base64 = CASE WHEN EXCLUDED.frame_base64 <> '' THEN EXCLUDED.frame_base64 ELSE teacher_live_screens.frame_base64 END,
-         frame_width = CASE WHEN EXCLUDED.frame_width > 0 THEN EXCLUDED.frame_width ELSE teacher_live_screens.frame_width END,
-         frame_height = CASE WHEN EXCLUDED.frame_height > 0 THEN EXCLUDED.frame_height ELSE teacher_live_screens.frame_height END,
-         app_state = EXCLUDED.app_state,
-         updated_at = CURRENT_TIMESTAMP`,
-      [
-        teacherId,
-        updated.currentScreen,
-        updated.currentActivity,
-        cleanFrame,
-        updated.frameWidth,
-        updated.frameHeight,
-        updated.appState,
-      ]
-    );
+    // Respond immediately so Teacher App upload latency stays minimal;
+    // persist to PostgreSQL asynchronously without blocking the stream.
+    res.json({
+      success: true,
+      updatedAt: updated.updatedAt,
+      frameVersion: updated.frameVersion,
+    });
 
-    res.json({ success: true, updatedAt: updated.updatedAt });
+    setImmediate(() => {
+      pool
+        .query(
+          `INSERT INTO teacher_live_screens (
+             teacher_id, current_screen, current_activity, frame_base64, frame_width, frame_height, app_state, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+           ON CONFLICT (teacher_id) DO UPDATE SET
+             current_screen = EXCLUDED.current_screen,
+             current_activity = EXCLUDED.current_activity,
+             frame_base64 = CASE WHEN EXCLUDED.frame_base64 <> '' THEN EXCLUDED.frame_base64 ELSE teacher_live_screens.frame_base64 END,
+             frame_width = CASE WHEN EXCLUDED.frame_width > 0 THEN EXCLUDED.frame_width ELSE teacher_live_screens.frame_width END,
+             frame_height = CASE WHEN EXCLUDED.frame_height > 0 THEN EXCLUDED.frame_height ELSE teacher_live_screens.frame_height END,
+             app_state = EXCLUDED.app_state,
+             updated_at = CURRENT_TIMESTAMP`,
+          [
+            teacherId,
+            updated.currentScreen,
+            updated.currentActivity,
+            cleanFrame,
+            updated.frameWidth,
+            updated.frameHeight,
+            updated.appState,
+          ]
+        )
+        .catch((dbErr) => console.warn('[TEACHER_SCREEN_CAST_DB_WARN]', dbErr.message));
+    });
   } catch (err) {
     console.error('[TEACHER_SCREEN_CAST_ERROR]', err);
     res.status(500).json({ error: 'Failed to update screen cast' });

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/access/content_access.dart';
@@ -1515,10 +1516,110 @@ class _InteractiveHighlightReaderState extends State<InteractiveHighlightReader>
   Map<String, String> _localNotes = {};
   Set<String> _solvedBlanks = {};
 
+  // Animal Kingdom audio player state
+  VideoPlayerController? _audioController;
+  bool _showAudioPlayer = false;
+  bool _audioInitializing = false;
+  String? _audioError;
+  double _playbackSpeed = 1.0;
+
+  bool get _isAnimalKingdom =>
+      widget.chapterTitle.toLowerCase().contains('animal kingdom');
+
   @override
   void initState() {
     super.initState();
     _loadLocalNotesAndBlanks();
+  }
+
+  @override
+  void dispose() {
+    _audioController?.removeListener(_onAudioUpdate);
+    _audioController?.dispose();
+    super.dispose();
+  }
+
+  void _onAudioUpdate() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleAudioPlayer() async {
+    if (_showAudioPlayer) {
+      await _audioController?.pause();
+      if (mounted) setState(() => _showAudioPlayer = false);
+      return;
+    }
+
+    setState(() {
+      _showAudioPlayer = true;
+      _audioError = null;
+    });
+
+    if (_audioController == null) {
+      setState(() => _audioInitializing = true);
+      try {
+        final ctrl = VideoPlayerController.asset('assets/audio/animal_kingdom.ogg');
+        await ctrl.initialize();
+        ctrl.addListener(_onAudioUpdate);
+        await ctrl.setPlaybackSpeed(_playbackSpeed);
+        await ctrl.play();
+        if (!mounted) {
+          await ctrl.dispose();
+          return;
+        }
+        setState(() {
+          _audioController = ctrl;
+          _audioInitializing = false;
+        });
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _audioInitializing = false;
+            _audioError = 'Audio load failed: $e';
+          });
+        }
+      }
+    } else if (!_audioController!.value.isPlaying) {
+      await _audioController!.play();
+    }
+  }
+
+  Future<void> _togglePlayPause() async {
+    final ctrl = _audioController;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    if (ctrl.value.isPlaying) {
+      await ctrl.pause();
+    } else {
+      if (ctrl.value.position >= ctrl.value.duration &&
+          ctrl.value.duration > Duration.zero) {
+        await ctrl.seekTo(Duration.zero);
+      }
+      await ctrl.play();
+    }
+  }
+
+  Future<void> _seekRelative(Duration offset) async {
+    final ctrl = _audioController;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final target = ctrl.value.position + offset;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (target > ctrl.value.duration ? ctrl.value.duration : target);
+    await ctrl.seekTo(clamped);
+  }
+
+  Future<void> _cycleSpeed() async {
+    const speeds = [1.0, 1.25, 1.5, 2.0];
+    final nextIdx = (speeds.indexOf(_playbackSpeed) + 1) % speeds.length;
+    final nextSpeed = speeds[nextIdx];
+    setState(() => _playbackSpeed = nextSpeed);
+    await _audioController?.setPlaybackSpeed(nextSpeed);
+  }
+
+  String _formatDuration(Duration d) {
+    final mins = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final secs = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   Future<void> _loadLocalNotesAndBlanks() async {
@@ -2608,6 +2709,145 @@ class _InteractiveHighlightReaderState extends State<InteractiveHighlightReader>
     }
   }
 
+  Widget _buildAudioPlayerBar(BuildContext context, bool isDark) {
+    final ctrl = _audioController;
+    final initialized = ctrl != null && ctrl.value.isInitialized;
+    final isPlaying = initialized && ctrl.value.isPlaying;
+    final pos = initialized ? ctrl.value.position : Duration.zero;
+    final dur = initialized ? ctrl.value.duration : Duration.zero;
+    final maxMs = dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
+    final curMs = pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1A1F2E) : const Color(0xFFFFF7ED),
+        border: Border(
+          bottom: BorderSide(
+            color: AppColors.primary.withValues(alpha: 0.28),
+          ),
+        ),
+      ),
+      child: _audioError != null
+          ? Row(
+              children: [
+                const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _audioError!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: _toggleAudioPlayer,
+                ),
+              ],
+            )
+          : _audioInitializing
+              ? const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 10),
+                    Text(
+                      'Loading Animal Kingdom Audio...',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _seekRelative(const Duration(seconds: -10)),
+                          icon: const Icon(Icons.replay_10_rounded, size: 22),
+                          tooltip: 'Back 10s',
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _togglePlayPause,
+                          icon: Icon(
+                            isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
+                            size: 32,
+                            color: AppColors.primary,
+                          ),
+                          tooltip: isPlaying ? 'Pause' : 'Play',
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _seekRelative(const Duration(seconds: 10)),
+                          icon: const Icon(Icons.forward_10_rounded, size: 22),
+                          tooltip: 'Forward 10s',
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 3,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                            ),
+                            child: Slider(
+                              value: curMs,
+                              min: 0,
+                              max: maxMs,
+                              activeColor: AppColors.primary,
+                              onChanged: initialized
+                                  ? (val) => ctrl.seekTo(Duration(milliseconds: val.toInt()))
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${_formatDuration(pos)} / ${_formatDuration(dur)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: _cycleSpeed,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${_playbackSpeed}x',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: _toggleAudioPlayer,
+                          tooltip: 'Close Audio',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2617,11 +2857,41 @@ class _InteractiveHighlightReaderState extends State<InteractiveHighlightReader>
 
     return Column(
       children: [
-        // ── Reader Top Bar (Clean font size controls only) ───────────
+        // ── Reader Top Bar (Audio button for Animal Kingdom + font size controls) ──
         FontSizeAdjusterBar(
           fontSize: _fontSize,
           onChanged: _updateFontSize,
+          leading: _isAnimalKingdom
+              ? OutlinedButton.icon(
+                  onPressed: _toggleAudioPlayer,
+                  icon: Icon(
+                    (_audioController?.value.isPlaying ?? false)
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.headphones_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _showAudioPlayer
+                        ? ((_audioController?.value.isPlaying ?? false) ? 'Playing' : 'Audio')
+                        : 'Audio',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    backgroundColor: _showAudioPlayer
+                        ? AppColors.primary.withValues(alpha: 0.14)
+                        : null,
+                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.55)),
+                    foregroundColor: AppColors.primary,
+                  ),
+                )
+              : null,
         ),
+
+        if (_showAudioPlayer && _isAnimalKingdom)
+          _buildAudioPlayerBar(context, isDark),
 
         // ── Main Reading Content ───────────────────────────────────
         Expanded(

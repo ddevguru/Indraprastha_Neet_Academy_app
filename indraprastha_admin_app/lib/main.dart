@@ -13,6 +13,7 @@ import 'screens/error_logs_page.dart';
 import 'screens/teacher_management_page.dart';
 import 'screens/teacher_live_screens_page.dart';
 import 'screens/doubt_monitoring_page.dart';
+import 'screens/na_ai_admin_page.dart';
 import 'services/admin_error_logger.dart';
 import 'utils/drive_image_url.dart';
 import 'widgets/fast_network_image.dart';
@@ -450,6 +451,7 @@ class _AdminHomeState extends State<AdminHome> {
     'Teacher Management',
     'Live Teacher Screens',
     'Doubt Monitoring',
+    'NA AI Studio',
   ];
   static const _navItems = [
     (Icons.dashboard_outlined, 'Dashboard'),
@@ -467,6 +469,7 @@ class _AdminHomeState extends State<AdminHome> {
     (Icons.school_outlined, 'Teacher Management'),
     (Icons.cast_connected_rounded, 'Live Teacher Screens'),
     (Icons.track_changes_outlined, 'Doubt Monitoring'),
+    (Icons.psychology_alt_rounded, 'NA AI Studio'),
   ];
 
   @override
@@ -536,6 +539,7 @@ class _AdminHomeState extends State<AdminHome> {
       const TeacherManagementPage(),
       const TeacherLiveScreensPage(),
       const DoubtMonitoringPage(),
+      const NaAiAdminPage(),
     ];
     final isLoggedIn = _api.token != null;
     if (isLoggedIn && !_checkedDriveAfterLogin) {

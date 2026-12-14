@@ -1462,6 +1462,9 @@ async function ensureCommunityAndDoubtsSchema() {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `);
+
+    const { ensureNaAiSchemaAndSeed } = require('./services/naAiService');
+    await ensureNaAiSchemaAndSeed(pool);
   } catch (err) {
     console.error('[DB_COMMUNITY_INIT_WARNING] Failed to ensure community & doubt tables:', err.message);
   }

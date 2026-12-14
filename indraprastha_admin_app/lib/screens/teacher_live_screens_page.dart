@@ -36,7 +36,7 @@ class _TeacherLiveScreensPageState extends State<TeacherLiveScreensPage> {
 
   void _startPolling() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) {
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 700), (_) {
       if (_autoRefresh && mounted) {
         _fetchScreens(silent: true);
       }
@@ -364,7 +364,10 @@ class _TeacherLiveScreensPageState extends State<TeacherLiveScreensPage> {
                                                   children: [
                                                     Image.memory(
                                                       frameBytes,
+                                                      width: double.infinity,
+                                                      height: double.infinity,
                                                       fit: BoxFit.contain,
+                                                      filterQuality: FilterQuality.medium,
                                                       gaplessPlayback: true,
                                                     ),
                                                     Positioned(
@@ -510,13 +513,15 @@ class _FullScreenTeacherWatchDialogState
   Timer? _timer;
   late Map<String, dynamic> _data;
   Uint8List? _bytes;
+  int _lastVersion = 0;
 
   @override
   void initState() {
     super.initState();
     _data = widget.initialData;
     _bytes = widget.initialBytes;
-    _timer = Timer.periodic(const Duration(milliseconds: 1200), (_) => _poll());
+    _lastVersion = int.tryParse(_data['frameVersion']?.toString() ?? '') ?? 0;
+    _timer = Timer.periodic(const Duration(milliseconds: 400), (_) => _poll());
   }
 
   @override
@@ -527,8 +532,12 @@ class _FullScreenTeacherWatchDialogState
 
   Future<void> _poll() async {
     try {
-      final res = await AdminCommunityService.getTeacherLiveScreen(widget.teacherId);
+      final res = await AdminCommunityService.getTeacherLiveScreen(
+        widget.teacherId,
+        sinceVersion: _lastVersion,
+      );
       if (res == null || !mounted) return;
+      final ver = int.tryParse(res['frameVersion']?.toString() ?? '') ?? _lastVersion;
       final b64 = res['frameBase64']?.toString() ?? '';
       Uint8List? nextBytes;
       if (b64.isNotEmpty) {
@@ -538,6 +547,7 @@ class _FullScreenTeacherWatchDialogState
       }
       setState(() {
         _data = res;
+        _lastVersion = ver;
         if (nextBytes != null) _bytes = nextBytes;
       });
     } catch (_) {}
@@ -551,11 +561,14 @@ class _FullScreenTeacherWatchDialogState
     final activity = _data['currentActivity']?.toString() ?? '';
     final secAgo = int.tryParse(_data['secondsAgo']?.toString() ?? '') ?? 0;
 
+    final screenSize = MediaQuery.sizeOf(context);
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(16),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 860),
+        width: screenSize.width * 0.85,
+        height: screenSize.height * 0.92,
+        constraints: const BoxConstraints(maxWidth: 920),
         decoration: BoxDecoration(
           color: const Color(0xFF0E1016),
           borderRadius: BorderRadius.circular(18),
@@ -629,14 +642,17 @@ class _FullScreenTeacherWatchDialogState
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: _bytes != null
-                    ? Center(
+                    ? SizedBox.expand(
                         child: InteractiveViewer(
                           minScale: 1.0,
-                          maxScale: 4.0,
-                          child: Image.memory(
-                            _bytes!,
+                          maxScale: 5.0,
+                          child: FittedBox(
                             fit: BoxFit.contain,
-                            gaplessPlayback: true,
+                            child: Image.memory(
+                              _bytes!,
+                              filterQuality: FilterQuality.high,
+                              gaplessPlayback: true,
+                            ),
                           ),
                         ),
                       )

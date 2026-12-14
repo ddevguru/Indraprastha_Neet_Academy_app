@@ -97,6 +97,7 @@ app.use('/api/streaks', require('./routes/streaks'));
 app.use('/api/leaderboard', require('./routes/leaderboard'));
 app.use('/api/payments', require('./routes/payments'));
 app.use('/api/support', require('./routes/support'));
+app.use('/api/na-ai', require('./routes/naAiRoutes'));
 
 const logger = require('./services/logger');
 

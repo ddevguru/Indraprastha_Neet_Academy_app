@@ -39,6 +39,7 @@ dependencies:
   cached_network_image: ^3.4.1
   intl: ^0.20.2
   google_fonts: ^8.0.2
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

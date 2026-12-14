@@ -6,16 +6,23 @@ const liveFrames = new Map();
 
 function setTeacherFrame(teacherId, payload) {
   const existing = liveFrames.get(teacherId) || {};
+  const hasNewFrame =
+    payload.frameBase64 !== undefined &&
+    payload.frameBase64 !== null &&
+    payload.frameBase64 !== '';
+
+  const nextVersion = hasNewFrame
+    ? (existing.frameVersion || 0) + 1
+    : existing.frameVersion || 0;
+
   const next = {
     teacherId,
     currentScreen: payload.currentScreen || existing.currentScreen || 'Dashboard',
     currentActivity: payload.currentActivity ?? existing.currentActivity ?? '',
-    frameBase64:
-      payload.frameBase64 !== undefined && payload.frameBase64 !== null && payload.frameBase64 !== ''
-        ? payload.frameBase64
-        : existing.frameBase64 || '',
+    frameBase64: hasNewFrame ? payload.frameBase64 : existing.frameBase64 || '',
     frameWidth: payload.frameWidth || existing.frameWidth || 0,
     frameHeight: payload.frameHeight || existing.frameHeight || 0,
+    frameVersion: nextVersion,
     appState: payload.appState || 'active',
     updatedAt: new Date().toISOString(),
   };
@@ -41,4 +48,3 @@ module.exports = {
   getTeacherFrame,
   markTeacherOffline,
 };
-

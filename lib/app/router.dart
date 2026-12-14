@@ -26,6 +26,7 @@ import '../features/ai_intelligence/screens/ai_dashboard_screen.dart';
 import '../features/ai_intelligence/screens/category_topics_screen.dart';
 import '../features/ai_intelligence/screens/topic_detail_screen.dart';
 import '../features/ai_intelligence/screens/study_plan_screen.dart';
+import '../features/na_ai/screens/na_ai_screen.dart';
 
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authBloc = ref.read(authBlocProvider);
@@ -188,6 +189,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/ai-learning/study-plan',
         builder: (context, state) => const StudyPlanScreen(),
+      ),
+      GoRoute(
+        path: '/na-ai',
+        builder: (context, state) => const NaAiScreen(),
       ),
       GoRoute(
         path: '/streaks',

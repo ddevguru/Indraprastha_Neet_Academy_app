@@ -94,6 +94,18 @@ class AppDrawer extends ConsumerWidget {
                         context.go('/dashboard/0');
                       },
                     ),
+                    _DrawerTile(
+                      title: 'NA AI Tutor',
+                      subtitle: 'Grounded Whiteboard & NCERT AI',
+                      trailing: const Icon(
+                        Icons.psychology_alt_rounded,
+                        color: Color(0xFFFF5A00),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        context.push('/na-ai');
+                      },
+                    ),
                     const Divider(color: Color(0x22FFFFFF)),
                     _DrawerSectionTitle(title: 'Buy Plan'),
                     _DrawerTile(

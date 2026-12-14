@@ -305,6 +305,65 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
             const SizedBox(height: AppSpacing.md),
             const HomeAiIntelligenceWidget(),
             const SizedBox(height: AppSpacing.md),
+            InkWell(
+              onTap: () => context.push('/na-ai'),
+              borderRadius: BorderRadius.circular(AppRadii.lg),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  border: Border.all(
+                    color: const Color(0xFFFF5A00).withValues(alpha: 0.6),
+                    width: 1.4,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF5A00).withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.psychology_alt_rounded,
+                        color: Color(0xFFFF5A00),
+                        size: 28,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'NA AI — Grounded NEET Tutor',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          SizedBox(height: 3),
+                          Text(
+                            'Interactive Whiteboard • NCERT & Notes Citations • Diagrams',
+                            style: TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFFFF5A00), size: 16),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             const HomeLeaderboardWidget(),
             const SizedBox(height: AppSpacing.lg),
             const SearchBarWidget(),

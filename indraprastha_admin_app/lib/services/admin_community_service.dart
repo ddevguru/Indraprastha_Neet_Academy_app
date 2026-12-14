@@ -226,9 +226,14 @@ class AdminCommunityService {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  static Future<Map<String, dynamic>?> getTeacherLiveScreen(int teacherId) async {
+  static Future<Map<String, dynamic>?> getTeacherLiveScreen(
+    int teacherId, {
+    int sinceVersion = 0,
+  }) async {
+    final uri = Uri.parse('$baseUrl/admin/teachers/$teacherId/live-screen')
+        .replace(queryParameters: sinceVersion > 0 ? {'sinceVersion': '$sinceVersion'} : null);
     final res = await http.get(
-      Uri.parse('$baseUrl/admin/teachers/$teacherId/live-screen'),
+      uri,
       headers: await _headers(),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
