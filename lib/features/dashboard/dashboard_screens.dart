@@ -343,7 +343,7 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'NA AI — Grounded NEET Tutor',
+                            'NA NEET Tutor',
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,

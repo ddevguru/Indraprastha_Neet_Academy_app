@@ -108,13 +108,15 @@ class NaAiRepository {
     }
   }
 
-  Future<({int conversationId, NaAiStructuredLesson lesson})> sendChat({
+  Future<({int conversationId, NaAiStructuredLesson lesson, String? extractedQuestion})> sendChat({
     required String question,
     int? subjectId,
     int? classId,
     int? chapterId,
     String mode = 'learn',
     int? conversationId,
+    String? imageBase64,
+    String? imageMime,
   }) async {
     final payload = <String, dynamic>{
       'question': question,
@@ -123,6 +125,8 @@ class NaAiRepository {
       'class_id': ?classId,
       'chapter_id': ?chapterId,
       'conversation_id': ?conversationId,
+      'image_base64': ?imageBase64,
+      'image_mime': ?imageMime,
     };
     final res = await http.post(
       Uri.parse('$baseUrl/na-ai/student/chat'),
@@ -143,7 +147,30 @@ class NaAiRepository {
       lesson: NaAiStructuredLesson.fromJson(
         Map<String, dynamic>.from(data['lesson'] as Map),
       ),
+      extractedQuestion: data['extracted_question']?.toString(),
     );
+  }
+
+  Future<String> transcribeAudio(String filePath) async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/na-ai/student/transcribe'));
+    if (token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(await http.MultipartFile.fromPath('audio', filePath));
+    final streamed = await req.send();
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      String msg = 'Voice transcription failed (${res.statusCode})';
+      try {
+        final err = jsonDecode(res.body);
+        msg = err['error']?.toString() ?? msg;
+      } catch (_) {}
+      throw Exception(msg);
+    }
+    final data = jsonDecode(res.body);
+    return (data['text'] ?? '').toString().trim();
   }
 
   Future<void> submitFeedback({required int rating, String comment = ''}) async {

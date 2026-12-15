@@ -2096,11 +2096,119 @@ async function ingestYoutubeSource(pool, { sourceId, subjectId, classId, chapter
   }
 }
 
+async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', userPrompt = '' }) {
+  const cleanB64 = String(base64Data || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
+  if (!cleanB64) throw new Error('Image data is empty');
+  const dataUrl = `data:${mimeType};base64,${cleanB64}`;
+
+  const promptText = [
+    'Transcribe the NEET question, all MCQ options (a)/(b)/(c)/(d) or (1)/(2)/(3)/(4), chemical structures, formulas, or diagram details shown in this image accurately as clean plain text.',
+    userPrompt ? `Student note: ${userPrompt}` : '',
+    'Return ONLY the extracted question text (and brief description of any diagram/structure in the image so it can be solved accurately).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  // 1. Try Groq Vision (meta-llama/llama-4-scout-17b-16e-instruct)
+  if (GROQ_API_KEY) {
+    try {
+      const resp = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${GROQ_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct',
+          temperature: 0.1,
+          max_tokens: 900,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: promptText },
+                { type: 'image_url', image_url: { url: dataUrl } },
+              ],
+            },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const extracted = String(data.choices?.[0]?.message?.content || '').trim();
+        if (extracted) return extracted;
+      } else {
+        const errTxt = await resp.text();
+        console.warn('[NAAI_GROQ_VISION_WARN]', resp.status, errTxt.slice(0, 200));
+      }
+    } catch (err) {
+      console.warn('[NAAI_GROQ_VISION_ERR]', err.message);
+    }
+  }
+
+  // 2. Fallback to OpenAI Vision (gpt-4o-mini) if configured
+  const openAiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
+  if (openAiKey) {
+    const OpenAI = require('openai');
+    const client = new OpenAI({ apiKey: openAiKey });
+    const resp = await client.chat.completions.create({
+      model: 'gpt-4o-mini',
+      temperature: 0.1,
+      max_tokens: 900,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: promptText },
+            { type: 'image_url', image_url: { url: dataUrl } },
+          ],
+        },
+      ],
+    });
+    const extracted = String(resp.choices?.[0]?.message?.content || '').trim();
+    if (extracted) return extracted;
+  }
+
+  throw new Error('Could not read the question from the image. Please configure GROQ_API_KEY or OPENAI_API_KEY.');
+}
+
+async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voice.m4a' }) {
+  if (!buffer || buffer.length === 0) throw new Error('Audio buffer is empty');
+  if (!GROQ_API_KEY) {
+    throw new Error('GROQ_API_KEY is required for voice transcription');
+  }
+
+  const form = new FormData();
+  const blob = new Blob([buffer], { type: mimeType });
+  form.append('file', blob, filename);
+  form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
+  form.append('language', 'en');
+  form.append('prompt', 'NEET Biology, Chemistry, Physics, NCERT, IUPAC nomenclature, organic chemistry, cell biology');
+
+  const resp = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${GROQ_API_KEY}`,
+    },
+    body: form,
+  });
+
+  if (!resp.ok) {
+    const errTxt = await resp.text();
+    throw new Error(`Voice transcription failed (${resp.status}): ${errTxt.slice(0, 160)}`);
+  }
+
+  const data = await resp.json();
+  return String(data.text || '').trim();
+}
+
 module.exports = {
   ensureNaAiSchemaAndSeed,
   hybridRetrieve,
   generateGroundedLesson,
   ingestPdfSource,
   ingestYoutubeSource,
+  extractQuestionFromImage,
+  transcribeAudio,
 };
 

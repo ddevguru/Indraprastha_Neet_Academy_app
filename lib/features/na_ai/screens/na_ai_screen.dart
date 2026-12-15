@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../../../theme/app_tokens.dart';
 import '../models/na_ai_models.dart';
@@ -19,10 +24,17 @@ class _NaAiScreenState extends State<NaAiScreen> {
   final _questionCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final _tts = FlutterTts();
+  final _picker = ImagePicker();
+  final _recorder = AudioRecorder();
 
   bool _loadingInit = true;
   bool _sending = false;
+  bool _recording = false;
+  bool _transcribing = false;
   String? _error;
+
+  File? _selectedImage;
+  String? _selectedImageMime;
 
   List<NaAiConversationSummary> _conversations = [];
   String _mode = 'learn'; // learn | doubt | revision
@@ -106,6 +118,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
   void dispose() {
     _autoStepTimer?.cancel();
     _tts.stop();
+    _recorder.dispose();
     _questionCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -202,9 +215,132 @@ class _NaAiScreenState extends State<NaAiScreen> {
     } catch (_) {}
   }
 
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 82,
+        maxWidth: 1400,
+      );
+      if (picked == null) return;
+      final lower = picked.path.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      if (!mounted) return;
+      setState(() {
+        _selectedImage = File(picked.path);
+        _selectedImageMime = mime;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
+  void _showImagePickerSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFFFF5A00)),
+              title: const Text('Capture Question Photo (Camera)'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pickImage(ImageSource.camera);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded, color: Color(0xFFFF5A00)),
+              title: const Text('Upload Question Image (Gallery)'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pickImage(ImageSource.gallery);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleVoiceRecording() async {
+    if (_sending || _transcribing) return;
+    if (_recording) {
+      try {
+        final path = await _recorder.stop();
+        if (!mounted) return;
+        setState(() => _recording = false);
+        if (path == null || path.isEmpty) return;
+
+        setState(() => _transcribing = true);
+        final text = await _repo.transcribeAudio(path);
+        if (!mounted) return;
+        setState(() => _transcribing = false);
+        if (text.isNotEmpty) {
+          _questionCtrl.text = text;
+          await _sendQuestion(text);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not hear clearly. Please try again.')),
+          );
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _recording = false;
+          _transcribing = false;
+          _error = e.toString().replaceFirst('Exception: ', '');
+        });
+      }
+      return;
+    }
+
+    try {
+      final ok = await _recorder.hasPermission();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Microphone permission is required for voice questions.')),
+          );
+        }
+        return;
+      }
+      await _tts.stop();
+      final dir = await getTemporaryDirectory();
+      final filePath = '${dir.path}/na_ai_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
+        path: filePath,
+      );
+      if (mounted) {
+        setState(() {
+          _recording = true;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _recording = false;
+          _error = 'Could not start mic: $e';
+        });
+      }
+    }
+  }
+
   Future<void> _sendQuestion([String? preset]) async {
     final q = (preset ?? _questionCtrl.text).trim();
-    if (q.isEmpty || _sending) return;
+    final imgFile = _selectedImage;
+    final imgMime = _selectedImageMime;
+    if ((q.isEmpty && imgFile == null) || _sending) return;
 
     _autoStepTimer?.cancel();
     await _tts.stop();
@@ -212,16 +348,26 @@ class _NaAiScreenState extends State<NaAiScreen> {
       _sending = true;
       _error = null;
       _autoPlaying = false;
-      _currentQuestion = q;
+      _currentQuestion = q.isNotEmpty ? q : 'Solving uploaded image question...';
       _speechProgress = -1.0;
       if (preset == null) _questionCtrl.clear();
+      _selectedImage = null;
+      _selectedImageMime = null;
     });
 
     try {
+      String? imgB64;
+      if (imgFile != null && await imgFile.exists()) {
+        final bytes = await imgFile.readAsBytes();
+        imgB64 = base64Encode(bytes);
+      }
+
       final res = await _repo.sendChat(
         question: q,
         mode: _mode,
         conversationId: _activeConvId,
+        imageBase64: imgB64,
+        imageMime: imgMime,
       );
 
       final convs = await _repo.fetchConversations();
@@ -229,6 +375,11 @@ class _NaAiScreenState extends State<NaAiScreen> {
       setState(() {
         _activeConvId = res.conversationId;
         _activeLesson = res.lesson;
+        if (res.extractedQuestion != null && res.extractedQuestion!.isNotEmpty) {
+          _currentQuestion = q.isNotEmpty
+              ? '$q\n\n${res.extractedQuestion}'
+              : res.extractedQuestion;
+        }
         _visibleCount = 1;
         _activeBlockIndex = 0;
         _conversations = convs;
@@ -575,51 +726,141 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   ),
                 ),
 
-                // Question Input Bar
+                // Question Input Bar (Text + Camera/Gallery Image + Voice Mic)
                 SafeArea(
                   top: false,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                     decoration: BoxDecoration(
                       color: isDark ? const Color(0xFF171A22) : Colors.white,
                       border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
                     ),
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _questionCtrl,
-                            minLines: 1,
-                            maxLines: 3,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (_) => _sendQuestion(),
-                            decoration: InputDecoration(
-                              hintText: 'Ask NA AI from NCERT & Academy Notes...',
-                              filled: true,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(24),
-                                borderSide: BorderSide.none,
-                              ),
+                        if (_recording || _transcribing)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: (_recording ? Colors.red : const Color(0xFFFF5A00)).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: _recording ? Colors.red : const Color(0xFFFF5A00)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _recording ? Icons.graphic_eq_rounded : Icons.hourglass_top_rounded,
+                                  color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _recording
+                                        ? 'Listening... Tap Mic again to stop & ask'
+                                        : 'Transcribing your voice question...',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: _sending ? null : () => _sendQuestion(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF5A00),
-                            minimumSize: const Size(48, 48),
-                            shape: const CircleBorder(),
-                            padding: EdgeInsets.zero,
+                        if (_selectedImage != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.45)),
+                            ),
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.file(
+                                    _selectedImage!,
+                                    width: 48,
+                                    height: 48,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Question photo attached — tap Send to solve',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 20),
+                                  onPressed: () => setState(() {
+                                    _selectedImage = null;
+                                    _selectedImageMime = null;
+                                  }),
+                                ),
+                              ],
+                            ),
                           ),
-                          child: _sending
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Icons.send_rounded, color: Colors.white),
+                        Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Upload or Capture Question Image',
+                              onPressed: _sending ? null : _showImagePickerSheet,
+                              icon: const Icon(Icons.add_photo_alternate_rounded, color: Color(0xFFFF5A00)),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: _questionCtrl,
+                                minLines: 1,
+                                maxLines: 3,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: (_) => _sendQuestion(),
+                                decoration: InputDecoration(
+                                  hintText: 'Ask by text, photo, or mic...',
+                                  filled: true,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            IconButton(
+                              tooltip: _recording ? 'Stop & Send Voice' : 'Ask with Voice',
+                              onPressed: (_sending || _transcribing) ? null : _toggleVoiceRecording,
+                              icon: Icon(
+                                _recording ? Icons.stop_circle_rounded : Icons.mic_rounded,
+                                color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                                size: 26,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            FilledButton(
+                              onPressed: _sending ? null : () => _sendQuestion(),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFFFF5A00),
+                                minimumSize: const Size(46, 46),
+                                shape: const CircleBorder(),
+                                padding: EdgeInsets.zero,
+                              ),
+                              child: _sending
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.send_rounded, color: Colors.white),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -658,7 +899,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   Icon(Icons.auto_awesome, color: Color(0xFFFF5A00)),
                   SizedBox(width: 8),
                   Text(
-                    'NA AI — Grounded NEET Tutor',
+                    'NA NEET Tutor',
                     style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
                   ),
                 ],

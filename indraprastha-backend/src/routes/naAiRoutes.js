@@ -8,6 +8,8 @@ const {
   generateGroundedLesson,
   ingestPdfSource,
   ingestYoutubeSource,
+  extractQuestionFromImage,
+  transcribeAudio,
 } = require('../services/naAiService');
 
 const upload = multer({
@@ -155,19 +157,59 @@ router.delete('/student/conversations/:id', userAuth, async (req, res) => {
   }
 });
 
-router.post('/student/chat', userAuth, async (req, res) => {
+router.post('/student/transcribe', userAuth, upload.single('audio'), async (req, res) => {
+  try {
+    let buffer = req.file?.buffer || null;
+    let mimeType = req.file?.mimetype || req.body?.audio_mime || 'audio/m4a';
+    let filename = req.file?.originalname || 'voice.m4a';
+
+    if (!buffer && req.body?.audio_base64) {
+      const clean = String(req.body.audio_base64).replace(/^data:audio\/[a-zA-Z0-9.+-]+;base64,/, '');
+      buffer = Buffer.from(clean, 'base64');
+    }
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'Audio recording is required' });
+    }
+
+    const text = await transcribeAudio({ buffer, mimeType, filename });
+    res.json({ success: true, text });
+  } catch (err) {
+    console.error('[NAAI_TRANSCRIBE_ERROR]', err);
+    res.status(500).json({ error: err.message || 'Voice transcription failed' });
+  }
+});
+
+router.post('/student/chat', userAuth, upload.single('image'), async (req, res) => {
   try {
     const {
-      question,
+      question = '',
       subject_id,
       class_id = null,
       chapter_id = null,
       mode = 'learn',
       conversation_id = null,
+      image_base64 = null,
+      image_mime = 'image/jpeg',
     } = req.body || {};
 
-    if (!question || !String(question).trim()) {
-      return res.status(400).json({ error: 'Question is required' });
+    let effectiveQuestion = String(question || '').trim();
+    let extractedQuestion = null;
+    const rawImgB64 = req.file ? req.file.buffer.toString('base64') : image_base64;
+    const effectiveMime = req.file ? req.file.mimetype : image_mime;
+
+    if (rawImgB64) {
+      extractedQuestion = await extractQuestionFromImage({
+        base64Data: rawImgB64,
+        mimeType: effectiveMime || 'image/jpeg',
+        userPrompt: effectiveQuestion,
+      });
+      effectiveQuestion = effectiveQuestion
+        ? `${effectiveQuestion}\n\n[Question from Uploaded Image]:\n${extractedQuestion}`
+        : extractedQuestion;
+    }
+
+    if (!effectiveQuestion) {
+      return res.status(400).json({ error: 'Question or image is required' });
     }
     const subjId = subject_id ? parseInt(subject_id, 10) : null;
 
@@ -183,7 +225,7 @@ router.post('/student/chat', userAuth, async (req, res) => {
       const ins = await pool.query(
         `INSERT INTO naai_conversations (user_id, title, mode, subject_id, class_id, chapter_id)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [req.user.id, String(question).trim().slice(0, 80), mode, subjId, class_id, chapter_id]
+        [req.user.id, effectiveQuestion.slice(0, 80), mode, subjId, class_id, chapter_id]
       );
       convId = ins.rows[0].id;
     } else {
@@ -203,11 +245,11 @@ router.post('/student/chat', userAuth, async (req, res) => {
     await pool.query(
       `INSERT INTO naai_messages (conversation_id, role, content, mode)
        VALUES ($1, 'student', $2, $3)`,
-      [convId, String(question).trim(), mode]
+      [convId, effectiveQuestion, mode]
     );
 
     const { lesson, retrieved_sources, validation_warnings } = await generateGroundedLesson(pool, {
-      question: String(question).trim(),
+      question: effectiveQuestion,
       mode,
       subjectId: subjId,
       classId: class_id ? parseInt(class_id, 10) : null,
@@ -230,6 +272,7 @@ router.post('/student/chat', userAuth, async (req, res) => {
       success: true,
       conversation_id: convId,
       message_id: msgRes.rows[0].id,
+      extracted_question: extractedQuestion,
       lesson,
       retrieved_sources,
       validation_warnings,
