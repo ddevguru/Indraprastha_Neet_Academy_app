@@ -343,6 +343,27 @@ class NaAiWhiteboard extends StatelessWidget {
           ],
         );
 
+      case 'equation':
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0x29FF5A00),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFFF5A00), width: 1.4),
+          ),
+          child: Center(
+            child: _buildSyncedText(
+              blk.content ?? '',
+              isActive: isActive,
+              narrationText: blk.narration,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              baseColor: Colors.white,
+            ),
+          ),
+        );
+
       case 'summary':
         return _buildStickyNote(
           themeIdx: 3,

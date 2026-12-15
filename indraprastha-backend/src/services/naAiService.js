@@ -1385,6 +1385,118 @@ async function _verifyMcqWithGroundedLLM(question, chunks) {
   return null;
 }
 
+const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
+const GROQ_MODEL = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
+const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+
+const EDUCATIONAL_SYSTEM_PROMPT = `You are the official AI educational tutor of Indraprastha NEET Academy for Biology, Physics, and Chemistry.
+You are an intelligent NEET tutor, not a simple document-search chatbot. Use the ACADEMY CONTEXT PACKAGE as your primary reference, reason scientifically across concepts, and explain clearly at NEET level.
+LANGUAGE RULE: ALWAYS write the entire response (titles, explanations, bullet points, equations, and TTS narration) strictly in clear, natural Indian English. Even if the student asks in Hindi or Hinglish, understand it accurately and answer ONLY in Indian English.
+- For conceptual/why/how questions: explain the underlying mechanism clearly.
+- For Chemistry questions: preserve exact IUPAC names, locant numbering, functional group priority order, scientific/common names, structural formulas, and balanced chemical equations (e.g., CH3-CH2-OH, ->). When a chemical equation or structural representation is helpful, include a block with "type": "equation".
+- For numericals: solve step by step.
+- For MCQs: start the Answer & Explanation block content with "Correct Answer: (x) <option text>" and clearly explain why that option is correct. Never contradict a VERIFIED ACADEMY ANSWER if provided.
+- For follow-ups: use the conversation history.
+- Do NOT mention 'Allen' or raw URLs/page footers.
+
+Return ONLY valid JSON matching:
+{
+  "lesson_title": "Short clear whiteboard title",
+  "answer_type": "conceptual | mcq | assertion_reason | numerical | comparison | followup",
+  "blocks": [
+    {"type": "heading", "content": "Title", "narration": "Brief Indian English intro"},
+    {"type": "definition", "title": "Answer & Explanation", "content": "Clear NEET answer and explanation in Indian English", "narration": "Spoken Indian English explanation without markdown symbols"},
+    {"type": "equation", "content": "Optional chemical equation / formula / IUPAC breakdown", "narration": "Spoken equation or formula"},
+    {"type": "bullet_list", "title": "Key Scientific Points", "items": ["Point 1", "Point 2"], "narration": "Spoken summary of key points"},
+    {"type": "important_point", "title": "NEET Exam Relevance", "content": "High-yield NEET takeaway", "narration": "Spoken NEET tip"}
+  ]
+}
+Keep 3-4 concise blocks (omit the equation block when not needed). For MCQs, keep it crisp: Heading, Answer & Explanation (with exact Correct Answer option + why), and 1 concise NEET tip or Key Points block.`;
+
+async function _generateGroqLesson({
+  question,
+  mode,
+  subjectName,
+  chapterName,
+  chunks,
+  verifiedAnswer,
+  recentMessages = [],
+}) {
+  if (!GROQ_API_KEY) return null;
+  try {
+    const contextPkg = (chunks || [])
+      .slice(0, 5)
+      .map((c) => {
+        const cleanTitle = String(c.source_title || '').replace(/\ballen\b/gi, 'Academy');
+        const loc = c.page_number
+          ? `Page ${c.page_number}`
+          : c.timestamp_start != null
+            ? `Timestamp ${Math.floor(c.timestamp_start)}s`
+            : 'Excerpt';
+        const cleanText = String(c.text_content || '')
+          .replace(/www\.allen\.in|\[\s*\d+\s*\]|\ballen\b/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 650);
+        return `[source_id=${c.source_id} | title="${cleanTitle}" | type=${c.source_type} | ${loc}]\n${cleanText}`;
+      })
+      .join('\n\n');
+
+    const historyText = (recentMessages || [])
+      .slice(-4)
+      .map((m) => `${m.role === 'student' ? 'Student' : 'Tutor'}: ${String(m.content || '').slice(0, 220)}`)
+      .join('\n');
+
+    const userPrompt = [
+      `Subject: ${subjectName} | Chapter: ${chapterName} | Mode: ${mode.toUpperCase()}`,
+      historyText ? `Recent Conversation:\n${historyText}` : '',
+      contextPkg ? `ACADEMY CONTEXT PACKAGE:\n${contextPkg}` : 'ACADEMY CONTEXT PACKAGE:\n(No specific excerpts matched; answer using accurate NEET NCERT/Chemistry/Physics/Biology principles.)',
+      verifiedAnswer ? `VERIFIED ACADEMY ANSWER (MUST FOLLOW):\n${verifiedAnswer}` : '',
+      `Student Question:\n${question}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 28000);
+    const resp = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature: 0.2,
+        max_tokens: 1800,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: EDUCATIONAL_SYSTEM_PROMPT },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) {
+      const errTxt = await resp.text();
+      console.warn('[NAAI_GROQ_HTTP_ERROR]', resp.status, errTxt.slice(0, 200));
+      return null;
+    }
+
+    const data = await resp.json();
+    let raw = data.choices?.[0]?.message?.content || '';
+    raw = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed.blocks) || parsed.blocks.length === 0) return null;
+    return parsed;
+  } catch (err) {
+    console.warn('[NAAI_GROQ_ERROR]', err.message);
+    return null;
+  }
+}
+
 function _pickDiagram(text) {
   const lower = text.toLowerCase();
   let best = null;
@@ -1617,6 +1729,104 @@ async function generateGroundedLesson(pool, {
       mcqAnswerPrefix = llmVerified.answer_prefix;
       verifiedSupportSent = llmVerified.supporting_sentence;
     }
+  }
+
+  // Try Groq RAG Reasoner (same engine as NA AI website: openai/gpt-oss-120b)
+  const groqParsed = await _generateGroqLesson({
+    question,
+    mode,
+    subjectName,
+    chapterName,
+    chunks,
+    verifiedAnswer: mcqAnswerPrefix || null,
+    recentMessages,
+  });
+
+  if (groqParsed && Array.isArray(groqParsed.blocks) && groqParsed.blocks.length > 0) {
+    const allowedTypes = new Set([
+      'heading', 'subheading', 'paragraph', 'definition', 'bullet_list',
+      'numbered_steps', 'important_point', 'equation', 'summary',
+    ]);
+    const mappedBlocks = groqParsed.blocks.slice(0, 6).map((rb, idx) => {
+      let bType = String(rb.type || 'paragraph').trim().toLowerCase();
+      if (!allowedTypes.has(bType)) bType = 'paragraph';
+      const items = Array.isArray(rb.items)
+        ? rb.items.map((x) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const content = rb.content != null ? String(rb.content).trim() : null;
+      const title = bType === 'heading'
+        ? lessonTitle
+        : rb.title
+          ? String(rb.title).trim()
+          : undefined;
+      const narration = String(rb.narration || content || items.join('. ') || lessonTitle).trim();
+      return {
+        id: `blk_${idx + 1}`,
+        type: bType,
+        title,
+        content: bType === 'heading' ? `${subjectName} • ${chapterName} (${mode.toUpperCase()} MODE)` : content,
+        items,
+        narration,
+        duration_estimate: Math.max(4, Math.ceil(narration.split(/\s+/).length / 2.4)),
+        source_refs: sourceRefs.slice(0, 2),
+      };
+    });
+
+    const matchedDiagram = wantsDiagram && !isScientistQ
+      ? _pickDiagram(`${effectiveQuery} ${topChunks.map((c) => c.text_content).join(' ').slice(0, 600)}`)
+      : null;
+    if (matchedDiagram) {
+      mappedBlocks.push({
+        id: 'blk_diag',
+        type: 'diagram',
+        title: matchedDiagram.caption,
+        diagram_id: matchedDiagram.id,
+        diagram_caption: matchedDiagram.caption,
+        narration: `Look at the diagram for ${matchedDiagram.caption} on the whiteboard.`,
+        duration_estimate: 6,
+        source_refs: sourceRefs.slice(0, 1),
+      });
+    }
+
+    if (sourceRefs.length > 0) {
+      mappedBlocks.push({
+        id: 'blk_refs',
+        type: 'source_reference',
+        title: 'Grounded Sources',
+        items: sourceRefs.map((r) => r.citation_label),
+        narration: `This lesson is grounded in ${[...new Set(sourceRefs.map((r) => r.source_title))].join(' and ')}.`,
+        duration_estimate: 4,
+        source_refs: sourceRefs,
+      });
+    }
+
+    const retrievedSources = chunks.map((c) => ({
+      chunk_id: c.chunk_id,
+      source_id: c.source_id,
+      source_title: c.source_title,
+      citation_label: c.citation_label,
+      vector_score: c.vector_score,
+      fts_score: c.fts_score,
+      combined_score: c.combined_score,
+      excerpt: (c.text_content || '').slice(0, 240),
+    }));
+
+    return {
+      lesson: {
+        schema_version: '2.0',
+        lesson_title: lessonTitle,
+        subject: subjectName,
+        chapter: chapterName,
+        mode,
+        language: 'English',
+        is_grounded: true,
+        missing_info: false,
+        conflict_warning: null,
+        blocks: mappedBlocks,
+      },
+      retrieved_sources: retrievedSources,
+      validation_warnings: [],
+    };
   }
 
   const blocks = [
