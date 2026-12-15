@@ -1258,13 +1258,14 @@ function _verifyMcqFromAllSources(question, stem, mcqOpts, corpus) {
         const sLow = sent.toLowerCase();
         const defBonus = ['defining', 'exclusive', 'most obvious', 'therefore'].some((k) => sLow.includes(k)) ? 0.4 : 0;
         const ratioBonus = (overlap / Math.max(1, stemWords.size)) * 2.0;
-        ranked.push({ score: overlap + ratioBonus + defBonus, sent, chunk: c });
+        ranked.push({ score: overlap + ratioBonus + defBonus, overlap, sent, chunk: c });
       }
     }
     if (ranked.length === 0) continue;
     ranked.sort((a, b) => b.score - a.score);
 
     for (const candidate of ranked.slice(0, 5)) {
+      if (candidate.overlap < Math.min(2, stemWords.size)) continue;
       const topSent = candidate.sent;
       const topChunk = candidate.chunk;
       const topSentLow = topSent.toLowerCase();
@@ -1313,14 +1314,14 @@ function _verifyMcqFromAllSources(question, stem, mcqOpts, corpus) {
           option_breakdown: null,
         };
       }
-      if (scoredOpts.length === 1) {
+      if (scoredOpts.length === 1 && scoredOpts[0].sc >= 1.8) {
         return {
           answer_prefix: `Correct Answer: ${scoredOpts[0].label}. `,
           supporting_sentence: topSent,
           option_breakdown: null,
         };
       }
-      if (scoredOpts.length >= 2 && scoredOpts[0].sc > scoredOpts[1].sc) {
+      if (scoredOpts.length >= 2 && scoredOpts[0].sc >= 1.5 && scoredOpts[0].sc >= scoredOpts[1].sc + 0.4) {
         return {
           answer_prefix: `Correct Answer: ${scoredOpts[0].label}. `,
           supporting_sentence: topSent,
@@ -1335,6 +1336,48 @@ function _verifyMcqFromAllSources(question, stem, mcqOpts, corpus) {
 
   // Also try negative/do-not-reproduce fallback if positive match found nothing
   return _verifyNegativeShortMcq(stem, mcqOpts, corpus);
+}
+
+async function _verifyMcqWithGroundedLLM(question, chunks) {
+  const apiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
+  if (!apiKey) return null;
+  try {
+    const OpenAI = require('openai');
+    const client = new OpenAI({ apiKey });
+    const contextText = chunks
+      .slice(0, 5)
+      .map((c, i) => `[Source ${i + 1}: ${c.source_title}]\n${(c.text_content || '').slice(0, 1200)}`)
+      .join('\n\n');
+    const resp = await client.chat.completions.create({
+      model: 'gpt-4o-mini',
+      temperature: 0,
+      max_tokens: 300,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are NA AI, an expert NEET Biology, Chemistry & Physics tutor. Solve the MCQ accurately. Use the provided Academy/NCERT context if relevant. Return strict JSON: {"correct_option": "(c) exact option text", "explanation": "concise 1-2 sentence explanation of why that option is correct"}.',
+        },
+        {
+          role: 'user',
+          content: `Context:\n${contextText}\n\nQuestion:\n${question}`,
+        },
+      ],
+    });
+    const raw = resp.choices?.[0]?.message?.content || '';
+    const parsed = JSON.parse(raw);
+    if (parsed.correct_option && parsed.explanation) {
+      return {
+        answer_prefix: `Correct Answer: ${String(parsed.correct_option).trim()}. `,
+        supporting_sentence: String(parsed.explanation).trim(),
+        option_breakdown: null,
+      };
+    }
+  } catch (err) {
+    console.warn('[NAAI_LLM_MCQ_FALLBACK]', err.message);
+  }
+  return null;
 }
 
 function _pickDiagram(text) {
@@ -1518,7 +1561,7 @@ async function generateGroundedLesson(pool, {
     }
   }
 
-  // Fallback focused-window option scoring for MCQs
+  // Fallback focused-window option scoring for MCQs (high-confidence only)
   const isAssertionReason = qLow.includes('assertion') && qLow.includes('reason');
   const isNegativeMcq = ['is not', 'are not', 'not a ', 'not an ', 'not correct', 'not true', 'incorrect', 'except', 'false', 'wrong']
     .some((k) => stemLow.includes(k));
@@ -1555,10 +1598,19 @@ async function generateGroundedLesson(pool, {
     scoredOpts.sort((a, b) => b.sc - a.sc);
     if (allOfTheseLabel && sameSentenceHits >= 2) {
       mcqAnswerPrefix = `Correct Answer: ${allOfTheseLabel} — ${scoredOpts.map((o) => o.label).join(', ')} are supported by the academy material. `;
-    } else if (scoredOpts.length === 1) {
+    } else if (scoredOpts.length === 1 && scoredOpts[0].sc >= 1.8) {
       mcqAnswerPrefix = `Correct Answer: ${scoredOpts[0].label}. `;
-    } else if (scoredOpts.length >= 2 && scoredOpts[0].sc > scoredOpts[1].sc) {
+    } else if (scoredOpts.length >= 2 && scoredOpts[0].sc >= 1.5 && scoredOpts[0].sc >= scoredOpts[1].sc + 0.4) {
       mcqAnswerPrefix = `Correct Answer: ${scoredOpts[0].label}. `;
+    }
+  }
+
+  // If deterministic verification could not confirm an MCQ option, use grounded LLM verifier when configured
+  if (!mcqAnswerPrefix && isMcqQuestion) {
+    const llmVerified = await _verifyMcqWithGroundedLLM(question, chunks);
+    if (llmVerified) {
+      mcqAnswerPrefix = llmVerified.answer_prefix;
+      verifiedSupportSent = llmVerified.supporting_sentence;
     }
   }
 

@@ -29,9 +29,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   int? _activeConvId;
   NaAiStructuredLesson? _activeLesson;
+  String? _currentQuestion;
   int _visibleCount = 1;
   int _activeBlockIndex = 0;
-  int _activeWordIndex = -1;
+  double _speechProgress = -1.0;
   bool _showCitations = true;
   bool _feedbackSent = false;
 
@@ -77,10 +78,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
         }
       }
       _tts.setProgressHandler((String text, int start, int end, String word) {
-        if (!mounted) return;
-        final prefix = text.substring(0, start.clamp(0, text.length)).trim();
-        final wIdx = prefix.isEmpty ? 0 : prefix.split(RegExp(r'\s+')).length;
-        setState(() => _activeWordIndex = wIdx);
+        if (!mounted || text.isEmpty) return;
+        final prog = (start / text.length).clamp(0.0, 1.0);
+        setState(() => _speechProgress = prog);
       });
       _tts.setCompletionHandler(() {
         if (!mounted || !_autoPlaying || _activeLesson == null) return;
@@ -89,13 +89,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
           setState(() {
             if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
             _activeBlockIndex = nextIdx;
-            _activeWordIndex = -1;
+            _speechProgress = -1.0;
           });
           _speakBlock(nextIdx);
         } else {
           setState(() {
             _autoPlaying = false;
-            _activeWordIndex = -1;
+            _speechProgress = -1.0;
           });
         }
       });
@@ -138,8 +138,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
     setState(() {
       _activeConvId = null;
       _activeLesson = null;
+      _currentQuestion = null;
       _visibleCount = 1;
       _activeBlockIndex = 0;
+      _speechProgress = -1.0;
       _autoPlaying = false;
       _feedbackSent = false;
       _error = null;
@@ -155,12 +157,18 @@ class _NaAiScreenState extends State<NaAiScreen> {
             (m) => m?.lesson != null,
             orElse: () => null,
           );
+      final lastStudent = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
+            (m) => m?.role == 'student',
+            orElse: () => null,
+          );
       if (!mounted) return;
       setState(() {
         _activeConvId = convId;
         _activeLesson = lastWithLesson?.lesson;
+        _currentQuestion = lastStudent?.content;
         _visibleCount = _activeLesson?.blocks.length ?? 1;
         _activeBlockIndex = 0;
+        _speechProgress = -1.0;
         _autoPlaying = false;
         _feedbackSent = false;
       });
@@ -204,6 +212,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
       _sending = true;
       _error = null;
       _autoPlaying = false;
+      _currentQuestion = q;
+      _speechProgress = -1.0;
       if (preset == null) _questionCtrl.clear();
     });
 
@@ -424,7 +434,43 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     child: _activeLesson == null
                         ? _buildWelcomeState()
                         : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (_currentQuestion != null && _currentQuestion!.isNotEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.12)
+                                          : Colors.black.withValues(alpha: 0.08),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'YOUR QUESTION',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFFF5A00),
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      SelectableText(
+                                        _currentQuestion!,
+                                        style: const TextStyle(fontSize: 13.5, height: 1.45),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
                               // Step Controls Bar
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -490,12 +536,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 lesson: _activeLesson!,
                                 visibleCount: _visibleCount,
                                 activeBlockIndex: _activeBlockIndex,
-                                activeWordIndex: _activeWordIndex,
+                                speechProgress: _speechProgress,
                                 showCitations: _showCitations,
                                 onSelectBlock: (idx) {
                                   setState(() {
                                     _activeBlockIndex = idx;
-                                    _activeWordIndex = -1;
+                                    _speechProgress = -1.0;
                                   });
                                   if (_voiceEnabled) _speakBlock(idx);
                                 },

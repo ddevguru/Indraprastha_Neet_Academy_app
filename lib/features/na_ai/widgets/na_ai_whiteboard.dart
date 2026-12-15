@@ -9,14 +9,14 @@ class NaAiWhiteboard extends StatelessWidget {
     required this.visibleCount,
     required this.activeBlockIndex,
     required this.onSelectBlock,
-    this.activeWordIndex = -1,
+    this.speechProgress = -1.0,
     this.showCitations = true,
   });
 
   final NaAiStructuredLesson lesson;
   final int visibleCount;
   final int activeBlockIndex;
-  final int activeWordIndex;
+  final double speechProgress; // -1.0 when idle, 0.0..1.0 exact char progress
   final ValueChanged<int> onSelectBlock;
   final bool showCitations;
 
@@ -55,9 +55,10 @@ class NaAiWhiteboard extends StatelessWidget {
     FontWeight fontWeight = FontWeight.normal,
     Color baseColor = Colors.white,
   }) {
-    if (!isActive || activeWordIndex < 0) {
+    if (!isActive || speechProgress < 0 || text.isEmpty) {
       return Text(
         text,
+        softWrap: true,
         style: TextStyle(
           color: baseColor,
           fontSize: fontSize,
@@ -67,17 +68,27 @@ class NaAiWhiteboard extends StatelessWidget {
       );
     }
 
-    final narWords = narrationText.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final textWords = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (textWords.isEmpty) {
-      return const SizedBox.shrink();
+    // Map global narration character progress [0..1] onto the exact substring of `text` inside `narrationText`
+    double startFrac = 0.0;
+    double endFrac = 1.0;
+    if (narrationText.isNotEmpty && narrationText != text) {
+      final idx = narrationText.indexOf(text);
+      if (idx >= 0) {
+        startFrac = idx / narrationText.length;
+        endFrac = (idx + text.length) / narrationText.length;
+      } else {
+        final narLen = narrationText.length;
+        final textLen = text.length;
+        if (narLen > textLen) {
+          startFrac = ((narLen - textLen) / narLen).clamp(0.0, 0.85);
+        }
+      }
     }
 
-    final prefixOffset = (narWords.length - textWords.length).clamp(0, narWords.length);
-    final adjustedIdx = activeWordIndex - prefixOffset;
-    if (adjustedIdx < 0) {
+    if (speechProgress < startFrac) {
       return Text(
         text,
+        softWrap: true,
         style: TextStyle(
           color: baseColor,
           fontSize: fontSize,
@@ -87,33 +98,51 @@ class NaAiWhiteboard extends StatelessWidget {
       );
     }
 
-    final denom = (narWords.length - prefixOffset).clamp(1, 100000);
-    final ratio = adjustedIdx / denom;
-    final mappedIdx = (ratio * textWords.length).floor().clamp(0, textWords.length - 1);
+    final spanLen = (endFrac - startFrac).clamp(0.05, 1.0);
+    final localProgress = ((speechProgress - startFrac) / spanLen).clamp(0.0, 1.0);
+    final targetChar = localProgress * text.length;
+
+    final matches = RegExp(r'\S+').allMatches(text).toList();
+    if (matches.isEmpty) {
+      return Text(
+        text,
+        softWrap: true,
+        style: TextStyle(color: baseColor, fontSize: fontSize, fontWeight: fontWeight, height: 1.6),
+      );
+    }
+
+    int activeWordIdx = matches.length - 1;
+    for (int i = 0; i < matches.length; i++) {
+      if (targetChar <= matches[i].end) {
+        activeWordIdx = i;
+        break;
+      }
+    }
 
     return Text.rich(
+      softWrap: true,
       TextSpan(
         children: [
-          for (int i = 0; i < textWords.length; i++) ...[
+          for (int i = 0; i < matches.length; i++) ...[
             TextSpan(
-              text: textWords[i],
+              text: matches[i].group(0)!,
               style: TextStyle(
-                color: i == mappedIdx
+                color: i == activeWordIdx
                     ? Colors.white
-                    : i < mappedIdx
+                    : i < activeWordIdx
                         ? const Color(0xFFFFD2B8)
                         : baseColor,
-                backgroundColor: i == mappedIdx
+                backgroundColor: i == activeWordIdx
                     ? const Color(0xFFFF5A00)
-                    : i < mappedIdx
+                    : i < activeWordIdx
                         ? const Color(0x40FF5A00)
                         : Colors.transparent,
-                fontWeight: i == mappedIdx ? FontWeight.w700 : fontWeight,
+                fontWeight: i == activeWordIdx ? FontWeight.w700 : fontWeight,
                 fontSize: fontSize,
                 height: 1.6,
               ),
             ),
-            if (i < textWords.length - 1) const TextSpan(text: ' '),
+            if (i < matches.length - 1) const TextSpan(text: ' '),
           ],
         ],
       ),
@@ -127,13 +156,13 @@ class NaAiWhiteboard extends StatelessWidget {
   }) {
     final theme = _boardThemes[themeIdx % _boardThemes.length];
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: 12),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
+            padding: const EdgeInsets.fromLTRB(14, 20, 14, 14),
             decoration: BoxDecoration(
               color: theme.bg,
               borderRadius: BorderRadius.circular(12),
@@ -150,28 +179,36 @@ class NaAiWhiteboard extends StatelessWidget {
           ),
           Positioned(
             top: -11,
-            left: 16,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: theme.badgeBg,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.push_pin_rounded, color: Colors.white, size: 11),
-                  const SizedBox(width: 4),
-                  Text(
-                    title.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
+            left: 12,
+            right: 12,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: theme.badgeBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.push_pin_rounded, color: Colors.white, size: 11),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        title.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -190,7 +227,7 @@ class NaAiWhiteboard extends StatelessWidget {
               (blk.title != null && blk.title!.isNotEmpty) ? blk.title! : (blk.content ?? ''),
               isActive: isActive,
               narrationText: blk.narration,
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: FontWeight.w800,
               baseColor: const Color(0xFFFF7A2F),
             ),
@@ -265,6 +302,7 @@ class NaAiWhiteboard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         it.value,
+                        softWrap: true,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -289,6 +327,7 @@ class NaAiWhiteboard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   blk.title!,
+                  softWrap: true,
                   style: const TextStyle(
                     color: Color(0xFFFF7A2F),
                     fontWeight: FontWeight.w700,
@@ -346,7 +385,7 @@ class NaAiWhiteboard extends StatelessWidget {
     // Wood-framed dark blackboard matching NA AI website DigitalWhiteboard.tsx
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(9),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -366,162 +405,171 @@ class NaAiWhiteboard extends StatelessWidget {
           ),
         ],
       ),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
-        decoration: BoxDecoration(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
           color: const Color(0xFF16191E),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Stack(
-          children: [
-            // Subtle centered NA watermark
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: Text(
-                    'NA',
-                    style: TextStyle(
-                      fontSize: 120,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white.withValues(alpha: 0.03),
-                      letterSpacing: 6,
+          child: Stack(
+            children: [
+              // Subtle centered NA watermark
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Center(
+                    child: Text(
+                      'NA',
+                      style: TextStyle(
+                        fontSize: 110,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white.withValues(alpha: 0.03),
+                        letterSpacing: 6,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top bar inside board: NA Orange Logo + Subject/Mode + Note count
-                Container(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Top bar inside board: NA Orange Logo + Subject/Mode + Note count
+                  Container(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFF5A00),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'NA',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF5A00),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          alignment: Alignment.center,
+                          child: const Text(
+                            'NA',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF5A00),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '${lesson.subject} • ${lesson.mode.toUpperCase()}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF5A00),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${lesson.subject} • ${lesson.mode.toUpperCase()}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Text(
-                              lesson.chapter,
-                              style: const TextStyle(color: Color(0xFFD1D5DB), fontSize: 12),
-                            ),
-                          ],
+                              const SizedBox(height: 3),
+                              Text(
+                                lesson.chapter,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Color(0xFFD1D5DB), fontSize: 11.5),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Note ${blocks.length} / ${lesson.blocks.length}',
-                        style: const TextStyle(
-                          color: Color(0xFFFFA66B),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                        const SizedBox(width: 8),
+                        Text(
+                          'Note ${blocks.length}/${lesson.blocks.length}',
+                          style: const TextStyle(
+                            color: Color(0xFFFFA66B),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Board Content
-                ...blocks.asMap().entries.map((entry) {
-                  final idx = entry.key;
-                  final blk = entry.value;
-                  final isActive = idx == activeBlockIndex;
-                  return GestureDetector(
-                    onTap: () => onSelectBlock(idx),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: isActive
-                            ? Border.all(color: const Color(0xFFFF5A00), width: 1.8)
-                            : Border.all(color: Colors.transparent, width: 1.8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildBlockBody(blk, idx, isActive),
-                          if (showCitations &&
-                              blk.sourceRefs.isNotEmpty &&
-                              blk.type != 'source_reference') ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: blk.sourceRefs.map((ref) {
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0x24FF5A00),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(color: const Color(0x59FF5A00)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.menu_book_rounded, size: 11, color: Color(0xFFFFA66B)),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        ref.citationLabel,
-                                        style: const TextStyle(color: Color(0xFFFFA66B), fontSize: 10.5),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ],
-                      ),
+                      ],
                     ),
-                  );
-                }),
-              ],
-            ),
-          ],
+                  ),
+
+                  // Board Content
+                  ...blocks.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final blk = entry.value;
+                    final isActive = idx == activeBlockIndex;
+                    return GestureDetector(
+                      onTap: () => onSelectBlock(idx),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: isActive
+                              ? Border.all(color: const Color(0xFFFF5A00), width: 1.8)
+                              : Border.all(color: Colors.transparent, width: 1.8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildBlockBody(blk, idx, isActive),
+                            if (showCitations &&
+                                blk.sourceRefs.isNotEmpty &&
+                                blk.type != 'source_reference') ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: blk.sourceRefs.map((ref) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x24FF5A00),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: const Color(0x59FF5A00)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.menu_book_rounded, size: 11, color: Color(0xFFFFA66B)),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            ref.citationLabel,
+                                            softWrap: true,
+                                            style: const TextStyle(color: Color(0xFFFFA66B), fontSize: 10.5),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
