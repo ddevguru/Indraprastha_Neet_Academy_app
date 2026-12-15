@@ -478,13 +478,15 @@ async function hybridRetrieve(pool, { question, subjectId = null, classId = null
     'what', 'is', 'are', 'the', 'of', 'in', 'a', 'an', 'to', 'and', 'for', 'how', 'why',
     'explain', 'define', 'tell', 'me', 'about', 'with', 'which', 'following', 'correct',
     'incorrect', 'statement', 'statements', 'option', 'options', 'choose', 'select', 'not',
+    'each', 'every', 'some', 'many', 'such', 'only', 'also', 'into', 'from', 'that', 'this',
+    'these', 'those', 'have', 'has', 'had', 'does', 'will', 'would', 'could', 'should',
   ]);
   const keywords = searchStem
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length >= 3 && !stopWords.has(w))
-    .slice(0, 6);
+    .slice(0, 8);
 
   const ftsRes = await pool.query(
     `SELECT c.id as chunk_id, c.source_id, c.subject_id, c.chapter_id,
@@ -526,17 +528,20 @@ async function hybridRetrieve(pool, { question, subjectId = null, classId = null
       kwParams.push(`%${kw}%`);
       return `c.text_content ILIKE $${kwParams.length}`;
     });
+    const kwScoreExpr = kwConds.map((cond) => `(CASE WHEN ${cond} THEN 1 ELSE 0 END)`).join(' + ');
     const kwRes = await pool.query(
       `SELECT c.id as chunk_id, c.source_id, c.subject_id, c.chapter_id,
               subj.name as subject_name, ch.name as chapter_name,
               ks.title as source_title, ks.source_type,
               c.content_type, c.text_content, c.page_number, c.timestamp_start,
-              0.25 as fts_score
+              0.25 as fts_score,
+              (${kwScoreExpr}) as kw_hits
        FROM naai_content_chunks c
        JOIN naai_knowledge_sources ks ON ks.id = c.source_id
        LEFT JOIN naai_subjects subj ON subj.id = c.subject_id
        LEFT JOIN naai_chapters ch ON ch.id = c.chapter_id
        WHERE ${whereKw} AND (${kwConds.join(' OR ')})
+       ORDER BY kw_hits DESC, c.id ASC
        LIMIT ${limit * 2}`,
       kwParams
     );
@@ -1542,7 +1547,7 @@ async function generateGroundedLesson(pool, {
   // Detect MCQ options across all formats: (a)-(d), (1)-(4), a)-d), 1)-4), A.-D.
   const mcqOpts = _parseMcqOptions(question);
   const isMcqQuestion = mcqOpts.length >= 2;
-  const lessonTitle = stemForTitle.replace(/\s+/g, ' ').replace(/\?+$/, '').trim().slice(0, 220) || `${chapterName} Lesson`;
+  const lessonTitle = String(question || '').trim() || stemForTitle || `${chapterName} Lesson`;
 
   const qLow = qNormalized.toLowerCase();
   const stemLow = stemForTitle.toLowerCase();
@@ -1620,7 +1625,7 @@ async function generateGroundedLesson(pool, {
       type: 'heading',
       title: lessonTitle,
       content: `${subjectName} • ${chapterName} (${mode.toUpperCase()} MODE)`,
-      narration: `Welcome to Indraprastha NEET Academy. Today in ${mode} mode, let us study ${lessonTitle} from ${chapterName}.`,
+      narration: `Welcome to Indraprastha NEET Academy. Today in ${mode} mode, let us study ${stemForTitle.replace(/\s+/g, ' ').trim()} from ${chapterName}.`,
       duration_estimate: 5,
       source_refs: topChunks.slice(0, 1).map(makeRef),
     },
