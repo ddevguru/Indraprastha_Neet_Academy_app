@@ -136,12 +136,13 @@ async function ensureNaAiSchemaAndSeed(pool) {
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         title VARCHAR(200) NOT NULL,
         mode VARCHAR(30) DEFAULT 'learn',
-        subject_id INTEGER NOT NULL,
+        subject_id INTEGER,
         class_id INTEGER,
         chapter_id INTEGER,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE naai_conversations ALTER COLUMN subject_id DROP NOT NULL;
 
       CREATE TABLE IF NOT EXISTS naai_messages (
         id SERIAL PRIMARY KEY,

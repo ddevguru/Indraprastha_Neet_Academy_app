@@ -31,6 +31,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
   NaAiStructuredLesson? _activeLesson;
   int _visibleCount = 1;
   int _activeBlockIndex = 0;
+  int _activeWordIndex = -1;
   bool _showCitations = true;
   bool _feedbackSent = false;
 
@@ -75,6 +76,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
           await _tts.setVoice(chosen);
         }
       }
+      _tts.setProgressHandler((String text, int start, int end, String word) {
+        if (!mounted) return;
+        final prefix = text.substring(0, start.clamp(0, text.length)).trim();
+        final wIdx = prefix.isEmpty ? 0 : prefix.split(RegExp(r'\s+')).length;
+        setState(() => _activeWordIndex = wIdx);
+      });
       _tts.setCompletionHandler(() {
         if (!mounted || !_autoPlaying || _activeLesson == null) return;
         if (_activeBlockIndex + 1 < _activeLesson!.blocks.length) {
@@ -82,10 +89,14 @@ class _NaAiScreenState extends State<NaAiScreen> {
           setState(() {
             if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
             _activeBlockIndex = nextIdx;
+            _activeWordIndex = -1;
           });
           _speakBlock(nextIdx);
         } else {
-          setState(() => _autoPlaying = false);
+          setState(() {
+            _autoPlaying = false;
+            _activeWordIndex = -1;
+          });
         }
       });
     } catch (_) {}
@@ -479,9 +490,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 lesson: _activeLesson!,
                                 visibleCount: _visibleCount,
                                 activeBlockIndex: _activeBlockIndex,
+                                activeWordIndex: _activeWordIndex,
                                 showCitations: _showCitations,
                                 onSelectBlock: (idx) {
-                                  setState(() => _activeBlockIndex = idx);
+                                  setState(() {
+                                    _activeBlockIndex = idx;
+                                    _activeWordIndex = -1;
+                                  });
                                   if (_voiceEnabled) _speakBlock(idx);
                                 },
                               ),
