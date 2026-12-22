@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../auth/bloc/auth_bloc.dart';
 import '../models/na_ai_models.dart';
 import '../services/na_ai_repository.dart';
 import '../widgets/na_ai_whiteboard.dart';
@@ -98,6 +100,41 @@ class _NaAiScreenState extends State<NaAiScreen> {
     });
   }
 
+  String _loggedInName() {
+    final full = (context.read<AuthBloc>().state.user?.fullName ?? '').trim();
+    if (full.isEmpty) return '';
+    return full;
+  }
+
+  ({String greeting, String wish}) _timeGreetingAndWish(String fullName) {
+    final first = fullName.trim().isEmpty
+        ? 'Student'
+        : fullName.trim().split(RegExp(r'\s+')).first;
+    final h = DateTime.now().hour;
+    if (h >= 5 && h < 12) {
+      return (
+        greeting: 'Good morning, $first!',
+        wish: 'Wishing you a bright & focused morning. What do you want to learn today?',
+      );
+    }
+    if (h >= 12 && h < 17) {
+      return (
+        greeting: 'Good afternoon, $first!',
+        wish: 'Wishing you a productive afternoon. What do you want to learn today?',
+      );
+    }
+    if (h >= 17 && h < 21) {
+      return (
+        greeting: 'Good evening, $first!',
+        wish: 'Wishing you a great evening session. What do you want to learn today?',
+      );
+    }
+    return (
+      greeting: 'Good evening, $first!',
+      wish: 'Wishing you a sharp late-night study session. What do you want to learn today?',
+    );
+  }
+
   Future<void> _launchSessionPlayer({
     String? sessionId,
     String courseId = '',
@@ -122,6 +159,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
           chapter: chapter,
           mode: mode,
           language: 'english',
+          studentName: _loggedInName(),
           imageBase64: imageBase64,
           imageMime: imageMime,
         ),
@@ -386,6 +424,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<AuthBloc>().state.user;
+    final greet = _timeGreetingAndWish(user?.fullName ?? '');
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -492,13 +533,31 @@ class _NaAiScreenState extends State<NaAiScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'What do you want to learn today?',
-                      style: TextStyle(
-                        color: Color(0xFF1F2937),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        children: [
+                          Text(
+                            greet.greeting,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF111827),
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            greet.wish,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF4B5563),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

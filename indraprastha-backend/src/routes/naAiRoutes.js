@@ -334,6 +334,8 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
       chapter = '',
       mode = 'session',
       language = 'english',
+      local_hour = null,
+      student_name = '',
       conversation_id = null,
       image_base64 = null,
       image_mime = 'image/jpeg',
@@ -360,13 +362,14 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
       return res.status(400).json({ error: 'Topic, question, or image is required' });
     }
 
-    const studentName = req.user.full_name || 'Student';
+    const studentName = (req.user.full_name || student_name || 'Student').trim();
     const { deck, grounded_chunks } = await generateInteractiveSlideDeck(pool, {
       topic: effectiveTopic,
       subject,
       chapter,
       mode,
       studentName,
+      localHour: local_hour,
       language,
       question: effectiveQuestion,
     });

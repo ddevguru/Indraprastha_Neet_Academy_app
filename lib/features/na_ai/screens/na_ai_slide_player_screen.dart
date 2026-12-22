@@ -26,6 +26,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
     this.chapter = '',
     this.mode = 'session',
     this.language = 'english',
+    this.studentName = '',
     this.imageBase64,
     this.imageMime,
   });
@@ -41,6 +42,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
   final String chapter;
   final String mode;
   final String language;
+  final String studentName;
   final String? imageBase64;
   final String? imageMime;
 
@@ -162,6 +164,8 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         chapter: widget.chapter,
         mode: widget.mode,
         language: 'english',
+        studentName: widget.studentName,
+        localHour: DateTime.now().hour,
         conversationId: widget.conversationId,
         imageBase64: widget.imageBase64,
         imageMime: widget.imageMime,

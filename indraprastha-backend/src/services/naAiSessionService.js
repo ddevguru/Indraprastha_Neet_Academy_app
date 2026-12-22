@@ -747,8 +747,44 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
   };
 }
 
-function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studentName, chunks }) {
+function _resolveIstHour(localHour) {
+  if (localHour !== null && localHour !== undefined && localHour !== '') {
+    const n = parseInt(localHour, 10);
+    if (!Number.isNaN(n) && n >= 0 && n <= 23) return n;
+  }
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return ist.getUTCHours();
+}
+
+function _buildTimeGreetingAndWish(firstName, localHour) {
+  const h = _resolveIstHour(localHour);
+  if (h >= 5 && h < 12) {
+    return {
+      greeting: `Good morning, ${firstName}!`,
+      wish: `Welcome to my class, and I wish you a very bright and focused morning.`,
+    };
+  }
+  if (h >= 12 && h < 17) {
+    return {
+      greeting: `Good afternoon, ${firstName}!`,
+      wish: `Welcome to my class, and I wish you a super productive afternoon of learning.`,
+    };
+  }
+  if (h >= 17 && h < 21) {
+    return {
+      greeting: `Good evening, ${firstName}!`,
+      wish: `Welcome to my class, and I wish you a wonderful evening study session.`,
+    };
+  }
+  return {
+    greeting: `Good evening, ${firstName}!`,
+    wish: `Welcome to my class, and I wish you a calm and sharp late-night study session.`,
+  };
+}
+
+function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studentName, localHour, chunks }) {
   const firstName = String(studentName || 'Student').trim().split(/\s+/)[0] || 'Student';
+  const { greeting, wish } = _buildTimeGreetingAndWish(firstName, localHour);
   const excerpt = (chunks?.[0]?.text_content || '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -804,8 +840,8 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
                 { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: 'High-yield NEET concept!' },
               ],
           narration: isRelative1d
-            ? `Hi ${firstName}, welcome to my class! Let us begin today's lesson on Relative Motion in 1D. Look at this picture: two trains are passing each other on parallel tracks. When you sit inside Train A and Train B passes by, it appears much faster than either train is actually moving. By the end of this lesson, you will be able to calculate that exact relative speed.`
-            : `Hi ${firstName}, welcome to my class! Let us begin today's lesson on ${topic}. By the end of this lesson, you will be able to solve NEET questions on this topic with complete confidence.`,
+            ? `${greeting} ${wish} Let us begin today's lesson on Relative Motion in 1D. Look at this picture: two trains are passing each other on parallel tracks. When you sit inside Train A and Train B passes by, it appears much faster than either train is actually moving. By the end of this lesson, you will be able to calculate that exact relative speed.`
+            : `${greeting} ${wish} Let us begin today's lesson on ${topic}. By the end of this lesson, you will be able to solve NEET questions on this topic with complete confidence.`,
           check_in: { enabled: false },
         },
         {
@@ -882,6 +918,7 @@ async function generateInteractiveSlideDeck(pool, {
   chapter = '',
   mode = 'session',
   studentName = 'Student',
+  localHour = null,
   language = 'english',
   question = '',
 }) {
@@ -899,6 +936,7 @@ async function generateInteractiveSlideDeck(pool, {
     .join('\n\n');
 
   const firstName = String(studentName || 'Student').trim().split(/\s+/)[0] || 'Student';
+  const { greeting, wish } = _buildTimeGreetingAndWish(firstName, localHour);
   const slideCountGuide = mode === 'doubt' ? '4 to 5 crisp slides' : '6 to 7 progressive slides';
 
   const userPrompt = [
@@ -909,7 +947,7 @@ async function generateInteractiveSlideDeck(pool, {
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
-    `Generate ${slideCountGuide} following the exact layout & timed pen annotation format. Start Slide 1 narration with: "Hi ${firstName}, welcome to my class! Let us begin today's lesson..."`,
+    `Generate ${slideCountGuide} following the exact layout & timed pen annotation format. Start Slide 1 narration with: "${greeting} ${wish} Let us begin today's lesson..."`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -941,6 +979,7 @@ async function generateInteractiveSlideDeck(pool, {
       chapter: chapter || chunks[0]?.chapter_name || '',
       mode,
       studentName: firstName,
+      localHour,
       chunks,
     }),
     grounded_chunks: chunks.length,
