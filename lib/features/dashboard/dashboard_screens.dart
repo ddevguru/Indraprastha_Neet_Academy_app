@@ -325,16 +325,13 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFF5A00).withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.psychology_alt_rounded,
-                        color: Color(0xFFFF5A00),
-                        size: 28,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.asset(
+                        'assets/logo_app.jpeg',
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -343,16 +340,17 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'NA NEET Tutor',
+                            'NA',
                             style: TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                              letterSpacing: 0.6,
                             ),
                           ),
                           SizedBox(height: 3),
                           Text(
-                            'Interactive AI Sessions • Live Pen Whiteboard • Hinglish Voice & Doubts',
+                            'Interactive Blackboard • Live Pen & Indian English Voice',
                             style: TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ],

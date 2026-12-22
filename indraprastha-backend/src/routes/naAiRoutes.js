@@ -333,7 +333,7 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
       subject = '',
       chapter = '',
       mode = 'session',
-      language = 'hinglish',
+      language = 'english',
       conversation_id = null,
       image_base64 = null,
       image_mime = 'image/jpeg',

@@ -517,19 +517,19 @@ function searchSessions(query = '') {
   return all.slice(0, 30);
 }
 
-const SLIDE_DECK_SYSTEM_PROMPT = `You are NA AI (Indraprastha NEET Academy's personal 1-on-1 NEET tutor, modeled after JeetAI).
-You create an interactive, slide-by-slide whiteboard lesson that plays like a live personal teacher sitting next to the student.
+const SLIDE_DECK_SYSTEM_PROMPT = `You are NA (Indraprastha NEET Academy's personal 1-on-1 NEET tutor).
+You create an interactive, slide-by-slide blackboard lesson that plays like a live personal teacher sitting next to the student.
 
 CRITICAL VOICE & LANGUAGE RULES:
-1. "narration" MUST be warm, energetic, conversational Indian **Hinglish** (natural Hindi + English mix spoken by top Kota/NEET teachers, written cleanly in Roman script so TTS pronounces it clearly — e.g., "Hi <Name>, welcome to my class! Chalo, aaj ka lesson shuru karte hain...", "Ab dhyan se dekho...", "Sahi se samajh aaya sab?").
-2. Keep slide text, titles, bullets, and equations crisp and clean in **English** with **Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
+1. "narration" MUST be strictly in warm, natural, conversational **Indian English ONLY** (NO Hindi, NO Hinglish words like "chalo", "aaj", "samajh", "kya", "dekho", "sahi"). Speak like an approachable, sharp Indian NEET faculty member — e.g., "Hi <Name>, welcome to my class! Let us begin today's lesson.", "Observe carefully...", "Did you understand this clearly?".
+2. Keep slide text, titles, bullets, and equations crisp and clean in **Indian English** with **Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
 3. In "narration", write speakable words (write "v A B equals v A minus v B", "10 to the power minus 3", "Option B", "delta x") without markdown symbols or brackets.
 4. Personalize Slide 1 narration with the student's first name if provided!
 
 SLIDE ARCHITECTURE (generate 6-7 slides for an AI Session, or 4-5 slides for an AI Doubt):
 Each slide MUST follow one of these layouts:
 - "hero_hook" (Slide 1): Title + chapter breadcrumb + intriguing real-world/exam hook question + schematic diagram card + timed pen annotations!
-- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, timed pen underlines/circles + "MAIN GOAL" pointer + blue handwritten formula notes beside points, and check_in=true ("Sahi se samajh aaya sab?").
+- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, timed pen underlines/circles + "MAIN GOAL" pointer + handwritten formula notes beside points, and check_in=true ("Did you understand this clearly?").
 - "concept_diagram" (Slide 3-4): Clear conceptual breakdown + visual vector/process/reaction/biology diagram + timed pen annotations.
 - "formula_derivation" (Slide 4-5): Core formula/mechanism/rules + step-by-step derivation + highlighted equation box + timed pen annotations.
 - "worked_example" or "mcq_solve": Realistic NEET numerical or MCQ solved step by step, plus common NEET exam trap, and check_in=true.
@@ -576,8 +576,8 @@ Return ONLY valid JSON:
       "equation": "",
       "diagram": { ... } or null,
       "annotations": [ ... ],
-      "narration": "Hi Deepak, welcome to my class! ...",
-      "check_in": {"enabled": false, "prompt": "Sahi se samajh aaya sab?"}
+      "narration": "Hi Deepak, welcome to my class! Let us begin today's lesson...",
+      "check_in": {"enabled": false, "prompt": "Did you understand this clearly?"}
     }
   ]
 }`;
@@ -728,10 +728,10 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       equation: String(s.equation || '').trim(),
       diagram: s.diagram && typeof s.diagram === 'object' ? s.diagram : null,
       annotations,
-      narration: String(s.narration || '').trim() || `Chalo ${firstName}, ab ${s.title || topic} ko step by step samajhte hain.`,
+      narration: String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`,
       check_in: {
         enabled: Boolean(s.check_in?.enabled ?? (idx === 1 || idx === total - 1)),
-        prompt: String(s.check_in?.prompt || 'Sahi se samajh aaya sab?'),
+        prompt: String(s.check_in?.prompt || 'Did you understand this clearly?'),
       },
     };
   });
@@ -753,6 +753,7 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 260);
+  const isRelative1d = topic.toLowerCase().includes('relative motion');
 
   return _normalizeSlideDeck(
     {
@@ -765,24 +766,46 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
           layout: 'hero_hook',
           breadcrumb: (chapter || subject || 'NEET').toUpperCase(),
           title: topic,
-          hook_question: `Why is "${topic}" one of the highest-yield concepts in NEET ${subject || ''}?`,
+          hook_question: isRelative1d
+            ? 'Two trains pass each other on parallel tracks, so why does the other train seem to rush past far faster than either is really moving?'
+            : `Why is "${topic}" one of the highest-yield concepts in NEET ${subject || ''}?`,
           points: [],
-          diagram: {
-            type: 'flowchart',
-            title: `${topic} — Core Flow`,
-            steps: [
-              { label: 'Core Principle', sub: 'Understand fundamental definition' },
-              { label: 'Formula / Rule', sub: 'Apply NCERT / Standard relation' },
-              { label: 'NEET Application', sub: 'Solve MCQs & avoid traps' },
-            ],
-            caption: 'Step-by-step mastery path',
-          },
-          annotations: [
-            { at_progress: 0.25, type: 'checkmark', target: 'diagram', color: 'red' },
-            { at_progress: 0.55, type: 'underline', target: 'hook', color: 'red' },
-            { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: '4-8 marks high-yield topic!' },
-          ],
-          narration: `Hi ${firstName}, welcome to my class! Chalo, aaj ka lesson shuru karte hain: ${topic}. Is lesson ke end tak tum is topic ke saare NEET questions confidently solve kar paoge.`,
+          diagram: isRelative1d
+            ? {
+                type: 'motion_1d',
+                title: 'How fast does it rush past?',
+                caption: 'What do you notice?',
+                bodies: [
+                  { label: 'train B', velocity: 'v_B', dir: 'left' },
+                  { label: 'train A', velocity: 'v_A', dir: 'right', observer: true },
+                ],
+                highlight_eq: 'v_BA = ?',
+              }
+            : {
+                type: 'flowchart',
+                title: `${topic} — Core Flow`,
+                steps: [
+                  { label: 'Core Principle', sub: 'Understand fundamental definition' },
+                  { label: 'Formula / Rule', sub: 'Apply NCERT / Standard relation' },
+                  { label: 'NEET Application', sub: 'Solve MCQs & avoid traps' },
+                ],
+                caption: 'Step-by-step mastery path',
+              },
+          annotations: isRelative1d
+            ? [
+                { at_progress: 0.25, type: 'checkmark', target: 'diagram', color: 'red' },
+                { at_progress: 0.42, type: 'circle', target: 'diagram_center', color: 'blue' },
+                { at_progress: 0.58, type: 'underline', target: 'hook', color: 'red' },
+                { at_progress: 0.74, type: 'note', target: 'hook_below', color: 'green', text: 'seen speed > v_A, v_B' },
+              ]
+            : [
+                { at_progress: 0.25, type: 'checkmark', target: 'diagram', color: 'red' },
+                { at_progress: 0.55, type: 'underline', target: 'hook', color: 'red' },
+                { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: 'High-yield NEET concept!' },
+              ],
+          narration: isRelative1d
+            ? `Hi ${firstName}, welcome to my class! Let us begin today's lesson on Relative Motion in 1D. Look at this picture: two trains are passing each other on parallel tracks. When you sit inside Train A and Train B passes by, it appears much faster than either train is actually moving. By the end of this lesson, you will be able to calculate that exact relative speed.`
+            : `Hi ${firstName}, welcome to my class! Let us begin today's lesson on ${topic}. By the end of this lesson, you will be able to solve NEET questions on this topic with complete confidence.`,
           check_in: { enabled: false },
         },
         {
@@ -790,35 +813,62 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
           layout: 'learning_goals',
           breadcrumb: (chapter || subject || 'NEET').toUpperCase(),
           title: 'LEARNING GOAL(S)',
-          points: [
-            { text: `Understand the core NCERT definition and mechanism of ${topic}.` },
-            { text: `Apply key formulas and rules to solve NEET-level questions.` },
-            { text: `Avoid common negative-marking traps in the exam.` },
-          ],
-          annotations: [
-            { at_progress: 0.28, type: 'underline', target: 'point_0', color: 'red' },
-            { at_progress: 0.52, type: 'circle', target: 'point_1', color: 'red' },
-            { at_progress: 0.60, type: 'note', target: 'point_1_left', color: 'red', text: 'MAIN GOAL' },
-            { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'red' },
-          ],
-          narration: `Is topic mein hamare teen goals hain. Pehla, ${topic} ka basic concept aur NCERT logic samajhna. Doosra, aur yahi hamara main goal rahega, formulas aur rules ko numericals aur MCQs mein apply karna. Teesra, exam traps se bachna. Sahi se samajh aaya sab?`,
-          check_in: { enabled: true, prompt: 'Sahi se samajh aaya sab?' },
+          points: isRelative1d
+            ? [
+                { text: 'Compute the relative velocity of one body with respect to another.' },
+                { text: 'Solve two-body problems using the equations of motion in relative form.' },
+                { text: "Determine a swimmer's bank-frame velocity when moving with or against a stream." },
+              ]
+            : [
+                { text: `Understand the core NCERT definition and mechanism of ${topic}.` },
+                { text: `Apply key formulas and rules to solve NEET-level questions.` },
+                { text: `Avoid common negative-marking traps in the exam.` },
+              ],
+          annotations: isRelative1d
+            ? [
+                { at_progress: 0.25, type: 'underline', target: 'point_0', color: 'red' },
+                { at_progress: 0.34, type: 'note', target: 'point_0_right', color: 'blue', text: 'v_AB = v_A - v_B' },
+                { at_progress: 0.50, type: 'circle', target: 'point_1', color: 'red' },
+                { at_progress: 0.58, type: 'note', target: 'point_1_left', color: 'red', text: 'MAIN GOAL' },
+                { at_progress: 0.65, type: 'note', target: 'point_1_right', color: 'blue', text: 'use u_rel, a_rel, s_rel' },
+                { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'red' },
+                { at_progress: 0.88, type: 'note', target: 'point_2_below', color: 'blue', text: 'with: v+u, against: v-u' },
+              ]
+            : [
+                { at_progress: 0.28, type: 'underline', target: 'point_0', color: 'red' },
+                { at_progress: 0.52, type: 'circle', target: 'point_1', color: 'red' },
+                { at_progress: 0.60, type: 'note', target: 'point_1_left', color: 'red', text: 'MAIN GOAL' },
+                { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'red' },
+              ],
+          narration: isRelative1d
+            ? `In this topic, we have three clear learning goals. First, computing the relative velocity of one body with respect to another using v A B equals v A minus v B. Second, and this is our main goal, solving two-body problems using relative equations of motion. Third, finding a swimmer's velocity from the river bank when moving with or against a stream. Did you understand this clearly?`
+            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, applying formulas accurately in NEET problems. Third, avoiding common exam traps. Did you understand this clearly?`,
+          check_in: { enabled: true, prompt: 'Did you understand this clearly?' },
         },
         {
           slide_number: 3,
-          layout: 'concept_diagram',
+          layout: 'formula_derivation',
           breadcrumb: (chapter || subject || 'NEET').toUpperCase(),
-          title: `Core Concept: ${topic}`,
-          points: [
-            { text: excerpt || `${topic} builds directly on NCERT fundamentals and links cause to effect cleanly.` },
-            { text: 'Always check units, signs, and boundary conditions before substituting values.' },
-          ],
+          title: isRelative1d ? 'Relative Velocity Formula & Sign Convention' : `Core Concept: ${topic}`,
+          points: isRelative1d
+            ? [
+                { text: 'Choose one positive direction (usually rightwards as +x) before writing velocities.' },
+                { text: 'For bodies moving in opposite directions, relative speed adds up: |v_AB| = v_A + v_B.' },
+                { text: 'For bodies moving in the same direction, relative speed subtracts: |v_AB| = |v_A - v_B|.' },
+              ]
+            : [
+                { text: excerpt || `${topic} builds directly on NCERT fundamentals and links cause to effect cleanly.` },
+                { text: 'Always check units, signs, and boundary conditions before substituting values.' },
+              ],
+          equation: isRelative1d ? 'v_AB = v_A − v_B   and   a_AB = a_A − a_B' : '',
           annotations: [
             { at_progress: 0.35, type: 'underline', target: 'point_0', color: 'blue' },
-            { at_progress: 0.70, type: 'note', target: 'point_1_right', color: 'green', text: 'Check units & signs!' },
+            { at_progress: 0.65, type: 'underline', target: isRelative1d ? 'equation' : 'point_1', color: 'orange' },
           ],
-          narration: `Chalo ab core concept dekhte hain. ${excerpt || `${topic} mein sabse zaroori hai ki tum basic definition aur condition ko clearly samjho.`} Hamesha units aur signs par dhyan rakhna.`,
-          check_in: { enabled: true, prompt: 'Sahi se samajh aaya sab?' },
+          narration: isRelative1d
+            ? `Let us now look at the core formula and sign convention. Always pick one direction as positive first. If two trains move in opposite directions, their speeds add up, which is why the passing train seems so fast! When moving in the same direction, the speeds subtract. Did you understand this clearly?`
+            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} Always verify your units and signs before calculating. Did you understand this clearly?`,
+          check_in: { enabled: true, prompt: 'Did you understand this clearly?' },
         },
       ],
     },
@@ -832,7 +882,7 @@ async function generateInteractiveSlideDeck(pool, {
   chapter = '',
   mode = 'session',
   studentName = 'Student',
-  language = 'hinglish',
+  language = 'english',
   question = '',
 }) {
   await ensureSessionTables(pool);
@@ -853,13 +903,13 @@ async function generateInteractiveSlideDeck(pool, {
 
   const userPrompt = [
     `Student First Name: ${firstName}`,
-    `Teaching Mode: ${mode === 'doubt' ? 'AI Doubt Solving' : 'AI Interactive Lesson Session'}`,
-    `Preferred Voice Language Style: ${language === 'english' ? 'Natural Indian English' : 'Natural Conversational Hinglish (like JeetAI)'}`,
+    `Teaching Mode: ${mode === 'doubt' ? 'Doubt Solving' : 'Interactive Lesson Session'}`,
+    `Voice Language: Strictly Indian English ONLY (NO Hindi or Hinglish words)`,
     subject ? `Subject: ${subject}` : '',
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
-    `Generate ${slideCountGuide} following the exact JeetAI layout & timed pen annotation format. Start Slide 1 narration with: "Hi ${firstName}, welcome to my class! Chalo, aaj ka lesson shuru karte hain..."`,
+    `Generate ${slideCountGuide} following the exact layout & timed pen annotation format. Start Slide 1 narration with: "Hi ${firstName}, welcome to my class! Let us begin today's lesson..."`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -903,7 +953,7 @@ async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '
     `Student Name: ${firstName}`,
     `Current Slide Title: ${slideTitle}`,
     `Current Slide Content:\n${(slidePoints || []).join('\n')}`,
-    userDoubt ? `Student's specific doubt: ${userDoubt}` : 'The student tapped Thumbs Down (did not understand clearly). Re-explain this concept much more simply with an everyday Indian analogy!',
+    userDoubt ? `Student's specific doubt: ${userDoubt}` : 'The student tapped Thumbs Down (did not understand clearly). Re-explain this concept much more simply in clear Indian English with an everyday analogy!',
     `Return strict JSON for ONE simplified clarification slide:
 {
   "title": "Let's Make It Super Simple!",
@@ -913,13 +963,13 @@ async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '
     {"at_progress": 0.3, "type": "underline", "target": "point_0", "color": "blue"},
     {"at_progress": 0.65, "type": "note", "target": "point_1_right", "color": "green", "text": "Easy trick!"}
   ],
-  "narration": "Koi baat nahi ${firstName}, chalo isse bilkul aasan example se samajhte hain... (warm Hinglish)"
+  "narration": "No problem ${firstName}, let us understand this with a very simple everyday example... (strictly Indian English, NO Hindi)"
 }`,
   ].join('\n\n');
 
   try {
     const raw = await _callLlmJson({
-      systemPrompt: 'You are NA AI, a warm, patient Indian NEET tutor. Re-explain the slide concept in super simple Hinglish with everyday analogies. NO LaTeX.',
+      systemPrompt: 'You are NA, a warm, patient Indian NEET tutor. Re-explain the slide concept strictly in simple Indian English (NO Hindi/Hinglish) with everyday analogies. NO LaTeX.',
       userPrompt: prompt,
       maxTokens: 900,
     });
@@ -948,7 +998,7 @@ async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '
     annotations: [
       { at_progress: 0.3, type: 'underline', target: 'point_0', color: 'blue', text: '' },
     ],
-    narration: `Koi baat nahi ${firstName}! Chalo isse bilkul basic se samajhte hain. Pehle dekho question mein diya kya hai aur poocha kya hai, phir ek step karke formula lagao.`,
+    narration: `No problem ${firstName}! Let us break this down from the basics. First identify what is given and what the question asks, then apply the formula step by step.`,
   };
 }
 
@@ -1021,7 +1071,7 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
         voice: safeVoice,
         input: cleanText.slice(0, 2000),
         instructions:
-          'Speak in a warm, friendly, energetic Indian teacher voice (natural Hinglish/Indian English accent), clear pacing for a NEET student, enthusiastic on greetings and questions.',
+          'Speak in a warm, friendly, clear Indian English teacher voice (pure Indian English only, no Hindi), steady pacing for a NEET student.',
         response_format: 'mp3',
       });
       audioBuffer = Buffer.from(await resp.arrayBuffer());

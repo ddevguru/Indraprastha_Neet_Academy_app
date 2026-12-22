@@ -325,12 +325,12 @@ class NaAiSlideCheckIn {
   final bool enabled;
   final String prompt;
 
-  NaAiSlideCheckIn({this.enabled = false, this.prompt = 'Sahi se samajh aaya sab?'});
+  NaAiSlideCheckIn({this.enabled = false, this.prompt = 'Did you understand this clearly?'});
 
   factory NaAiSlideCheckIn.fromJson(Map<String, dynamic> json) {
     return NaAiSlideCheckIn(
       enabled: json['enabled'] == true,
-      prompt: json['prompt']?.toString() ?? 'Sahi se samajh aaya sab?',
+      prompt: json['prompt']?.toString() ?? 'Did you understand this clearly?',
     );
   }
 }

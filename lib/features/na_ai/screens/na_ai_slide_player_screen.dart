@@ -25,7 +25,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
     this.subject = '',
     this.chapter = '',
     this.mode = 'session',
-    this.language = 'hinglish',
+    this.language = 'english',
     this.imageBase64,
     this.imageMime,
   });
@@ -74,11 +74,9 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   Timer? _fallbackTimer;
   int _playGen = 0;
 
-  // Cache prefetched MP3 files by slide key
   final Map<String, File> _audioFileCache = {};
   final Map<String, Future<File?>> _audioPrefetchFutures = {};
 
-  // Target GlobalKeys for animated pen overlay measurement
   final GlobalKey _canvasKey = GlobalKey();
   final Map<String, GlobalKey> _targetKeys = {
     'title': GlobalKey(),
@@ -163,7 +161,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         subject: widget.subject,
         chapter: widget.chapter,
         mode: widget.mode,
-        language: widget.language,
+        language: 'english',
         conversationId: widget.conversationId,
         imageBase64: widget.imageBase64,
         imageMime: widget.imageMime,
@@ -218,9 +216,9 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     }
     final fut = () async {
       try {
-        final Uint8List bytes = await _repo.fetchTtsAudioBytes(text, voice: 'coral');
+        final bytes = await _repo.fetchTtsAudioBytes(text, voice: 'coral');
         final dir = await getTemporaryDirectory();
-        final file = File('${dir.path}/naai_slide_${cacheKey.hashCode}.mp3');
+        final file = File('${dir.path}/na_slide_${cacheKey.hashCode}.mp3');
         await file.writeAsBytes(bytes, flush: true);
         _audioFileCache[cacheKey] = file;
         return file;
@@ -334,12 +332,9 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
           }
         });
         return;
-      } catch (_) {
-        // Fall through to flutter_tts fallback
-      }
+      } catch (_) {}
     }
 
-    // Fallback: flutter_tts + estimated timer
     _runTtsFallback(gen, slide);
   }
 
@@ -381,7 +376,6 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
       }
     });
 
-    // Auto-advance smoothly if there is no interactive check-in on this slide
     if (!slide.checkIn.enabled && _deck != null && _slideIndex + 1 < _deck!.slides.length) {
       Future.delayed(const Duration(milliseconds: 1100), () {
         if (mounted && gen == _playGen && !_showDoubtBox) {
@@ -486,7 +480,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     if (!ok) return;
     await _stopAudio();
     final dir = await getTemporaryDirectory();
-    final filePath = '${dir.path}/naai_doubt_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    final filePath = '${dir.path}/na_doubt_${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
       path: filePath,
@@ -501,324 +495,391 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     final progressFrac = ((_slideIndex + 1) / total).clamp(0.05, 1.0);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFF0E1014),
       body: SafeArea(
-        child: Stack(
-          children: [
-            // Main White Presentation Canvas
-            if (!_loading && _error == null && slide != null)
-              GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () => setState(() => _showControls = !_showControls),
-                child: Column(
-                  children: [
-                    _buildTopHeader(slide, total, progressFrac),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(34, 8, 34, 18),
-                        child: Stack(
-                          key: _canvasKey,
-                          clipBehavior: Clip.none,
+        // Wood-framed dark blackboard matching original NA blackboard aesthetic
+        child: Container(
+          width: double.infinity,
+          height: double.infinity,
+          padding: const EdgeInsets.all(7),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFD99B52),
+                Color(0xFFB87333),
+                Color(0xFFE6B373),
+              ],
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              color: const Color(0xFF16191E),
+              child: Stack(
+                children: [
+                  // Centered subtle NA logo watermark on the blackboard
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Opacity(
+                          opacity: 0.06,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(28),
+                                child: Image.asset(
+                                  'assets/logo_icon.jpeg',
+                                  width: 150,
+                                  height: 150,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'NA',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 44,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 8,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Main Slide Content
+                  if (!_loading && _error == null && slide != null)
+                    GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => setState(() => _showControls = !_showControls),
+                      child: Column(
+                        children: [
+                          _buildTopHeader(slide, total, progressFrac),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(32, 6, 32, 16),
+                              child: Stack(
+                                key: _canvasKey,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  _buildSlideBody(slide),
+                                  NaAiPenOverlay(
+                                    annotations: slide.annotations,
+                                    progress: _audioProgress,
+                                    targetRects: _targetRects,
+                                    darkBoard: true,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  // Loading Overlay
+                  if (_loading || _clarifying)
+                    Container(
+                      color: Colors.black.withValues(alpha: 0.58),
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 310,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1F242D),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0x66FF5A00)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.4),
+                              blurRadius: 24,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            _buildSlideBody(slide),
-                            NaAiPenOverlay(
-                              annotations: slide.annotations,
-                              progress: _audioProgress,
-                              targetRects: _targetRects,
+                            Text(
+                              _clarifying ? 'Simplifying concept' : 'Loading lesson',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _clarifying
+                                  ? 'Preparing a clearer Indian English explanation...'
+                                  : 'Getting your blackboard lesson ready...',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                            ),
+                            const SizedBox(height: 16),
+                            const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Color(0xFFFF5A00),
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  'Working on it',
+                                  style: TextStyle(
+                                    color: Color(0xFFFF7A2F),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
 
-            // Loading Overlay ("Loading lesson / Getting your lesson ready...")
-            if (_loading || _clarifying)
-              Container(
-                color: Colors.black.withValues(alpha: 0.42),
-                alignment: Alignment.center,
-                child: Container(
-                  width: 300,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.16),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _clarifying ? 'Simplifying concept' : 'Loading lesson',
-                        style: const TextStyle(
-                          color: Color(0xFF111827),
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _clarifying
-                            ? 'Preparing a super simple explanation...'
-                            : 'Getting your lesson ready...',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12.5),
-                      ),
-                      const SizedBox(height: 16),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: Color(0xFFFF5A00),
+                  // Error State
+                  if (_error != null)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.error_outline_rounded, color: Color(0xFFFF5E5E), size: 42),
+                            const SizedBox(height: 10),
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white, fontSize: 14),
                             ),
-                          ),
-                          SizedBox(width: 10),
-                          Text(
-                            'Working on it',
-                            style: TextStyle(
-                              color: Color(0xFFFF5A00),
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
+                            const SizedBox(height: 14),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  child: const Text('Back'),
+                                ),
+                                const SizedBox(width: 12),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF5A00)),
+                                  onPressed: _loadDeck,
+                                  child: const Text('Retry'),
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Error State
-            if (_error != null)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.error_outline_rounded, color: Colors.red, size: 42),
-                      const SizedBox(height: 10),
-                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14)),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          OutlinedButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: const Text('Back'),
-                          ),
-                          const SizedBox(width: 12),
-                          FilledButton(
-                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF5A00)),
-                            onPressed: _loadDeck,
-                            child: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Interactive Thumbs Up / Thumbs Down Check-in Card (Jeet AI signature!)
-            if (_showCheckIn && !_loading && !_clarifying)
-              Positioned(
-                bottom: 22,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                        margin: const EdgeInsets.only(bottom: 8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF7ED),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: const Color(0xFFFED7AA)),
-                        ),
-                        child: Text(
-                          slide?.checkIn.prompt ?? 'Sahi se samajh aaya sab?',
-                          style: const TextStyle(
-                            color: Color(0xFF9A3412),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+
+                  // Interactive Thumbs Up / Thumbs Down Check-in Card (Indian English)
+                  if (_showCheckIn && !_loading && !_clarifying)
+                    Positioned(
+                      bottom: 18,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1F242D),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: const Color(0x88FF5A00)),
+                              ),
+                              child: Text(
+                                slide?.checkIn.prompt ?? 'Did you understand this clearly?',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFA66B),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1F242D),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFFF7A2F).withValues(alpha: 0.7), width: 1.4),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.4),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: _goNextSlide,
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                      child: Icon(Icons.thumb_up_alt_outlined, color: Color(0xFF34D399), size: 24),
+                                    ),
+                                  ),
+                                  Container(width: 1, height: 22, color: Colors.white24),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => setState(() {
+                                      _showCheckIn = false;
+                                      _showDoubtBox = true;
+                                    }),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                      child: Icon(Icons.thumb_down_alt_outlined, color: Color(0xFFFF5E5E), size: 24),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // Quick Follow-up Doubt Bar
+                  if (_showDoubtBox && !_loading && !_clarifying)
+                    Positioned(
+                      bottom: 14,
+                      left: 60,
+                      right: 60,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFFBBF24).withValues(alpha: 0.65), width: 1.4),
+                          color: const Color(0xFF1F242D),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFFF5A00), width: 1.4),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
                             ),
                           ],
                         ),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: _goNextSlide,
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                child: Icon(Icons.thumb_up_alt_outlined, color: Color(0xFF16A34A), size: 24),
+                            FilledButton.tonal(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0x33FF5A00),
+                                foregroundColor: const Color(0xFFFFA66B),
+                              ),
+                              onPressed: () => _handleClarify(doubt: ''),
+                              child: const Text('Explain Simpler', style: TextStyle(fontWeight: FontWeight.w700)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _doubtCtrl,
+                                style: const TextStyle(color: Colors.white, fontSize: 13),
+                                decoration: const InputDecoration(
+                                  hintText: 'Type or speak what confused you...',
+                                  hintStyle: TextStyle(color: Colors.white54),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                ),
+                                onSubmitted: (val) {
+                                  final d = val.trim();
+                                  _doubtCtrl.clear();
+                                  if (d.isNotEmpty) _handleClarify(doubt: d);
+                                },
                               ),
                             ),
-                            Container(width: 1, height: 22, color: const Color(0xFFE5E7EB)),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => setState(() {
-                                _showCheckIn = false;
-                                _showDoubtBox = true;
-                              }),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                child: Icon(Icons.thumb_down_alt_outlined, color: Color(0xFFDC2626), size: 24),
+                            IconButton(
+                              icon: Icon(
+                                _recordingDoubt ? Icons.stop_circle_rounded : Icons.mic_rounded,
+                                color: _recordingDoubt ? Colors.red : const Color(0xFFFF7A2F),
                               ),
+                              onPressed: _toggleMicDoubt,
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.send_rounded, color: Color(0xFFFF7A2F)),
+                              onPressed: () {
+                                final d = _doubtCtrl.text.trim();
+                                _doubtCtrl.clear();
+                                _handleClarify(doubt: d);
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded, color: Colors.white60),
+                              onPressed: () => setState(() => _showDoubtBox = false),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Quick Follow-up Doubt Bar (when student taps Thumbs Down or Ask Doubt)
-            if (_showDoubtBox && !_loading && !_clarifying)
-              Positioned(
-                bottom: 14,
-                left: 60,
-                right: 60,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFFF5A00), width: 1.4),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.14),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      FilledButton.tonal(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFF7ED),
-                          foregroundColor: const Color(0xFFFF5A00),
-                        ),
-                        onPressed: () => _handleClarify(doubt: ''),
-                        child: const Text('Explain Simpler', style: TextStyle(fontWeight: FontWeight.w700)),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _doubtCtrl,
-                          style: const TextStyle(color: Color(0xFF111827), fontSize: 13),
-                          decoration: const InputDecoration(
-                            hintText: 'Type or speak what confused you...',
-                            border: InputBorder.none,
-                            isDense: true,
-                          ),
-                          onSubmitted: (val) {
-                            final d = val.trim();
-                            _doubtCtrl.clear();
-                            if (d.isNotEmpty) _handleClarify(doubt: d);
-                          },
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          _recordingDoubt ? Icons.stop_circle_rounded : Icons.mic_rounded,
-                          color: _recordingDoubt ? Colors.red : const Color(0xFFFF5A00),
-                        ),
-                        onPressed: _toggleMicDoubt,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.send_rounded, color: Color(0xFFFF5A00)),
-                        onPressed: () {
-                          final d = _doubtCtrl.text.trim();
-                          _doubtCtrl.clear();
-                          _handleClarify(doubt: d);
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.grey),
-                        onPressed: () => setState(() => _showDoubtBox = false),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Tap-to-reveal Bottom Navigation Bar
-            if (_showControls && !_showCheckIn && !_showDoubtBox && !_loading)
-              Positioned(
-                bottom: 12,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF111827).withValues(alpha: 0.88),
-                      borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
-                          onPressed: _slideIndex > 0 ? _goPrevSlide : null,
-                        ),
-                        IconButton(
-                          icon: Icon(
-                            _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                            color: const Color(0xFFFF7A2F),
-                            size: 28,
+
+                  // Tap-to-reveal Bottom Navigation Bar
+                  if (_showControls && !_showCheckIn && !_showDoubtBox && !_loading)
+                    Positioned(
+                      bottom: 12,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: Colors.white24),
                           ),
-                          onPressed: _togglePlayPause,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
+                                onPressed: _slideIndex > 0 ? _goPrevSlide : null,
+                              ),
+                              IconButton(
+                                icon: Icon(
+                                  _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                  color: const Color(0xFFFF7A2F),
+                                  size: 28,
+                                ),
+                                onPressed: _togglePlayPause,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                                onPressed: _goNextSlide,
+                              ),
+                              const SizedBox(width: 6),
+                              TextButton.icon(
+                                onPressed: () => setState(() => _showDoubtBox = true),
+                                icon: const Icon(Icons.question_answer_rounded, color: Color(0xFFFFA66B), size: 17),
+                                label: const Text('Ask Doubt', style: TextStyle(color: Colors.white, fontSize: 12)),
+                              ),
+                            ],
+                          ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
-                          onPressed: _goNextSlide,
-                        ),
-                        const SizedBox(width: 6),
-                        TextButton.icon(
-                          onPressed: () => setState(() => _showDoubtBox = true),
-                          icon: const Icon(Icons.question_answer_rounded, color: Color(0xFFFFA66B), size: 17),
-                          label: const Text('Ask Doubt', style: TextStyle(color: Colors.white, fontSize: 12)),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -827,34 +888,36 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   Widget _buildTopHeader(NaAiSlide slide, int total, double progressFrac) {
     final subjectUpper = (_deck?.subject ?? 'NEET').toUpperCase().split('').join(' ');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 16, 4),
+      padding: const EdgeInsets.fromLTRB(18, 10, 14, 4),
       child: Column(
         children: [
           Row(
             children: [
-              // Stylized Brand Mark + Breadcrumb
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFF5A00), Color(0xFF9333EA)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
+              // Actual NA Logo + NA Label
+              ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: Image.asset(
+                  'assets/logo_app.jpeg',
+                  width: 28,
+                  height: 28,
+                  fit: BoxFit.cover,
                 ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'NA',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'NA',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5,
                 ),
               ),
               const SizedBox(width: 10),
               Text(
                 'N E E T  •  $subjectUpper',
                 style: const TextStyle(
-                  color: Color(0xFF9A5B25),
+                  color: Color(0xFFFFA66B),
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
@@ -866,18 +929,18 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                     ? 'Quick Clarification'
                     : 'Slide ${_slideIndex + 1} of $total',
                 style: const TextStyle(
-                  color: Color(0xFFD97706),
+                  color: Color(0xFFFFA66B),
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const Spacer(),
-              // Live speaking pulse dot + quick controls
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF3F4F6),
+                  color: Colors.white.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white12),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -888,7 +951,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 5),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _isPlaying ? const Color(0xFFEF4444) : const Color(0xFF9CA3AF),
+                        color: _isPlaying ? const Color(0xFFEF4444) : Colors.white38,
                       ),
                     ),
                     InkWell(
@@ -901,7 +964,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                         child: Icon(
                           _voiceMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                           size: 16,
-                          color: const Color(0xFF374151),
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -912,7 +975,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                         child: Icon(
                           _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                           size: 17,
-                          color: const Color(0xFFFF5A00),
+                          color: const Color(0xFFFF7A2F),
                         ),
                       ),
                     ),
@@ -920,7 +983,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                       onTap: () => Navigator.of(context).pop(),
                       child: const Padding(
                         padding: EdgeInsets.all(4),
-                        child: Icon(Icons.close_rounded, size: 17, color: Color(0xFF374151)),
+                        child: Icon(Icons.close_rounded, size: 17, color: Colors.white),
                       ),
                     ),
                   ],
@@ -929,7 +992,6 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          // Thin orange progress bar with glowing dot (like Jeet AI)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 38),
             child: LayoutBuilder(
@@ -943,13 +1005,13 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                       Container(
                         height: 2,
                         width: constraints.maxWidth,
-                        color: const Color(0xFFF3F4F6),
+                        color: Colors.white.withValues(alpha: 0.14),
                       ),
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 350),
                         height: 2.2,
                         width: fillW,
-                        color: const Color(0xFFFDBA74),
+                        color: const Color(0xFFFF7A2F),
                       ),
                       AnimatedPositioned(
                         duration: const Duration(milliseconds: 350),
@@ -959,7 +1021,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                           height: 7,
                           decoration: const BoxDecoration(
                             shape: BoxShape.circle,
-                            color: Color(0xFFFB923C),
+                            color: Color(0xFFFFA66B),
                           ),
                         ),
                       ),
@@ -993,10 +1055,10 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                     Text(
                       slide.breadcrumb,
                       style: const TextStyle(
-                        color: Color(0xFF9A5B25),
+                        color: Color(0xFFFFA66B),
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
+                        letterSpacing: 0.5,
                       ),
                     ),
                   const SizedBox(height: 10),
@@ -1004,23 +1066,23 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                     slide.title,
                     key: _targetKeys['title'],
                     style: const TextStyle(
-                      color: Color(0xFFF05A1A),
-                      fontSize: 31,
-                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFFF7A2F),
+                      fontSize: 30,
+                      fontWeight: FontWeight.w600,
                       height: 1.15,
                     ),
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 24),
                   if (slide.hookQuestion.isNotEmpty)
                     Text(
                       slide.hookQuestion,
                       key: _targetKeys['hook'],
                       style: const TextStyle(
-                        color: Color(0xFF111827),
+                        color: Colors.white,
                         fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         fontStyle: FontStyle.italic,
-                        height: 1.4,
+                        height: 1.45,
                       ),
                     ),
                 ],
@@ -1035,7 +1097,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    NaAiSlideDiagram(diagram: slide.diagram!),
+                    NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
                     SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
                   ],
                 ),
@@ -1045,7 +1107,6 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
       );
     }
 
-    // Standard Teaching / Learning Goals / Formula / Worked Example Layout
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1060,9 +1121,9 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                   slide.title,
                   key: _targetKeys['title'],
                   style: const TextStyle(
-                    color: Color(0xFFD9531E),
+                    color: Color(0xFFFF7A2F),
                     fontSize: 21,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -1071,7 +1132,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                     slide.hookQuestion,
                     key: _targetKeys['hook'],
                     style: const TextStyle(
-                      color: Color(0xFF1F2937),
+                      color: Colors.white,
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
                       fontStyle: FontStyle.italic,
@@ -1099,10 +1160,10 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                             slide.points[i].text,
                             key: i < 4 ? _targetKeys['point_$i'] : null,
                             style: const TextStyle(
-                              color: Color(0xFF1F2937),
+                              color: Colors.white,
                               fontSize: 14.5,
                               fontWeight: FontWeight.w500,
-                              height: 1.45,
+                              height: 1.48,
                             ),
                           ),
                         ),
@@ -1115,14 +1176,14 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                     margin: const EdgeInsets.only(top: 4),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF7ED),
+                      color: const Color(0x29FF5A00),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.45)),
+                      border: Border.all(color: const Color(0xFFFF5A00), width: 1.4),
                     ),
                     child: Text(
                       slide.equation,
                       style: const TextStyle(
-                        color: Color(0xFF9A3412),
+                        color: Color(0xFFFFD2B8),
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1142,7 +1203,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    NaAiSlideDiagram(diagram: slide.diagram!),
+                    NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
                     SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
                   ],
                 ),
@@ -1153,4 +1214,3 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     );
   }
 }
-

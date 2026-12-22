@@ -95,11 +95,16 @@ class AppDrawer extends ConsumerWidget {
                       },
                     ),
                     _DrawerTile(
-                      title: 'NA AI Tutor',
-                      subtitle: 'AI Sessions, Courses & Live Doubts',
-                      trailing: const Icon(
-                        Icons.psychology_alt_rounded,
-                        color: Color(0xFFFF5A00),
+                      title: 'NA',
+                      subtitle: 'Blackboard Sessions & Live Doubts',
+                      trailing: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Image.asset(
+                          'assets/logo_app.jpeg',
+                          width: 24,
+                          height: 24,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                       onTap: () {
                         Navigator.of(context).pop();

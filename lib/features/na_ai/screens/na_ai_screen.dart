@@ -9,7 +9,6 @@ import 'package:record/record.dart';
 import '../models/na_ai_models.dart';
 import '../services/na_ai_repository.dart';
 import '../widgets/na_ai_whiteboard.dart';
-import 'na_ai_course_detail_screen.dart';
 import 'na_ai_slide_player_screen.dart';
 
 class NaAiScreen extends StatefulWidget {
@@ -23,15 +22,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
   final _repo = NaAiRepository();
   final _doubtCtrl = TextEditingController();
   final _sessionSearchCtrl = TextEditingController();
-  final _courseSearchCtrl = TextEditingController();
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
 
-  // 0: AI Doubt, 1: AI Session, 2: AI Course (defaults to AI Session or AI Doubt)
+  // 0: Doubt, 1: Session (Course tab removed per user request)
   int _activeTab = 1;
-  String _language = 'hinglish'; // hinglish | english
 
-  bool _loadingCatalog = true;
+  bool _loadingInit = true;
   bool _loadingSearch = false;
   bool _recording = false;
   bool _transcribing = false;
@@ -40,7 +37,6 @@ class _NaAiScreenState extends State<NaAiScreen> {
   File? _selectedImage;
   String? _selectedImageMime;
 
-  List<NaAiCourse> _courses = [];
   List<NaAiSessionItem> _sessionResults = [];
   List<NaAiConversationSummary> _conversations = [];
   Timer? _searchDebounce;
@@ -57,32 +53,29 @@ class _NaAiScreenState extends State<NaAiScreen> {
     _recorder.dispose();
     _doubtCtrl.dispose();
     _sessionSearchCtrl.dispose();
-    _courseSearchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _loadInitial() async {
     setState(() {
-      _loadingCatalog = true;
+      _loadingInit = true;
       _error = null;
     });
     try {
       final results = await Future.wait([
-        _repo.fetchCourseCatalog(),
         _repo.searchSessions(''),
         _repo.fetchConversations(),
       ]);
       if (!mounted) return;
       setState(() {
-        _courses = results[0] as List<NaAiCourse>;
-        _sessionResults = results[1] as List<NaAiSessionItem>;
-        _conversations = results[2] as List<NaAiConversationSummary>;
-        _loadingCatalog = false;
+        _sessionResults = results[0] as List<NaAiSessionItem>;
+        _conversations = results[1] as List<NaAiConversationSummary>;
+        _loadingInit = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadingCatalog = false;
+        _loadingInit = false;
         _error = e.toString().replaceFirst('Exception: ', '');
       });
     }
@@ -128,24 +121,20 @@ class _NaAiScreenState extends State<NaAiScreen> {
           subject: subject,
           chapter: chapter,
           mode: mode,
-          language: _language,
+          language: 'english',
           imageBase64: imageBase64,
           imageMime: imageMime,
         ),
       ),
     );
-    _refreshHistoryAndCatalog();
+    _refreshHistory();
   }
 
-  Future<void> _refreshHistoryAndCatalog() async {
+  Future<void> _refreshHistory() async {
     try {
       final convs = await _repo.fetchConversations();
-      final courses = await _repo.fetchCourseCatalog();
       if (!mounted) return;
-      setState(() {
-        _conversations = convs;
-        _courses = courses;
-      });
+      setState(() => _conversations = convs);
     } catch (_) {}
   }
 
@@ -275,7 +264,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
       return;
     }
     final dir = await getTemporaryDirectory();
-    final filePath = '${dir.path}/na_ai_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    final filePath = '${dir.path}/na_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
       path: filePath,
@@ -297,14 +286,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
             builder: (_) => NaAiSlidePlayerScreen(
               initialDeck: lastWithDeck.slideDeck,
               conversationId: summary.id,
-              language: _language,
+              language: 'english',
             ),
           ),
         );
         return;
       }
 
-      // Legacy whiteboard lesson fallback
       final lastWithLesson = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
             (m) => m?.lesson != null,
             orElse: () => null,
@@ -353,20 +341,23 @@ class _NaAiScreenState extends State<NaAiScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Recent AI Sessions & Doubts',
+                  'Recent NA Sessions & Doubts',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
                 const Divider(),
                 Expanded(
                   child: _conversations.isEmpty
-                      ? const Center(child: Text('No saved AI sessions yet.'))
+                      ? const Center(child: Text('No saved sessions yet.'))
                       : ListView.builder(
                           controller: sc,
                           itemCount: _conversations.length,
                           itemBuilder: (_, i) {
                             final c = _conversations[i];
                             return ListTile(
-                              leading: const Icon(Icons.auto_awesome, color: Color(0xFFFF5A00)),
+                              leading: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: Image.asset('assets/logo_app.jpeg', width: 26, height: 26, fit: BoxFit.cover),
+                              ),
                               title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                               subtitle: Text(c.mode.toUpperCase()),
                               trailing: IconButton(
@@ -411,7 +402,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              // Top Action Bar (History Menu + Back + Language Toggle)
+              // Top Action Bar
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: Row(
@@ -428,43 +419,34 @@ class _NaAiScreenState extends State<NaAiScreen> {
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     const Spacer(),
-                    // Hinglish / English Voice Toggle Pill
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        setState(() {
-                          _language = _language == 'hinglish' ? 'english' : 'hinglish';
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: const Color(0xFFFDBA74)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
-                            const SizedBox(width: 6),
-                            Text(
-                              _language == 'hinglish' ? 'Hinglish Voice' : 'English Voice',
-                              style: const TextStyle(
-                                color: Color(0xFFD97706),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFFDBA74)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
+                          SizedBox(width: 6),
+                          Text(
+                            'Indian English',
+                            style: TextStyle(
+                              color: Color(0xFFD97706),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
 
-              // Jeet-AI Style Brand Logo + Prompt Heading
+              // Official NA Logo + NA Title ONLY (no "NA AI")
               Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 16),
                 child: Column(
@@ -472,9 +454,31 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFFF5A00).withValues(alpha: 0.25),
+                                blurRadius: 14,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.asset(
+                              'assets/logo_app.jpeg',
+                              width: 48,
+                              height: 48,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
                         ShaderMask(
                           shaderCallback: (bounds) => const LinearGradient(
-                            colors: [Color(0xFFFF8A00), Color(0xFFFF5A00)],
+                            colors: [Color(0xFFFF7A00), Color(0xFFE04800)],
                           ).createShader(bounds),
                           child: const Text(
                             'NA',
@@ -482,33 +486,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
                               color: Colors.white,
                               fontSize: 34,
                               fontWeight: FontWeight.w900,
-                              fontStyle: FontStyle.italic,
-                              letterSpacing: -1,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF9333EA), Color(0xFFEC4899)],
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'AI',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              fontStyle: FontStyle.italic,
+                              letterSpacing: 1,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     const Text(
                       'What do you want to learn today?',
                       style: TextStyle(
@@ -521,13 +505,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
                 ),
               ),
 
-              // 3 Segment Tabs: AI Doubt | AI Session | AI Course
+              // 2 Tabs ONLY: Doubt | Session
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.9),
+                    color: Colors.white.withValues(alpha: 0.92),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: const Color(0xFFF3E8DF)),
                     boxShadow: [
@@ -540,9 +524,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   ),
                   child: Row(
                     children: [
-                      _buildTab(0, 'AI Doubt'),
-                      _buildTab(1, 'AI Session'),
-                      _buildTab(2, 'AI Course'),
+                      _buildTab(0, 'Doubt'),
+                      _buildTab(1, 'Session'),
                     ],
                   ),
                 ),
@@ -566,14 +549,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
               // Active Tab Content
               Expanded(
-                child: _loadingCatalog
+                child: _loadingInit
                     ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF5A00)))
                     : IndexedStack(
                         index: _activeTab,
                         children: [
-                          _buildAiDoubtTab(),
-                          _buildAiSessionTab(),
-                          _buildAiCourseTab(),
+                          _buildDoubtTab(),
+                          _buildSessionTab(),
                         ],
                       ),
               ),
@@ -602,7 +584,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
             label,
             style: TextStyle(
               color: selected ? const Color(0xFFFF5A00) : const Color(0xFF6B7280),
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
             ),
           ),
@@ -611,8 +593,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
     );
   }
 
-  // ==================== TAB 1: AI DOUBT ====================
-  Widget _buildAiDoubtTab() {
+  // ==================== TAB 1: DOUBT ====================
+  Widget _buildDoubtTab() {
     const quickDoubts = [
       'Two trains moving in opposite directions at 54 km/h and 36 km/h cross each other. Find relative speed.',
       'Why does C4 pathway prevent photorespiration in tropical plants?',
@@ -661,7 +643,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
                         Expanded(
                           child: Text(
                             _recording
-                                ? 'Listening... Tap Mic again to ask'
+                                ? 'Listening... Tap Speak again to ask'
                                 : 'Transcribing your voice...',
                             style: TextStyle(
                               color: _recording ? Colors.red : const Color(0xFFFF5A00),
@@ -797,8 +779,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
     );
   }
 
-  // ==================== TAB 2: AI SESSION (Matches Jeet AI Video!) ====================
-  Widget _buildAiSessionTab() {
+  // ==================== TAB 2: SESSION ====================
+  Widget _buildSessionTab() {
     final query = _sessionSearchCtrl.text.trim();
 
     return Column(
@@ -890,20 +872,19 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     children: [
                       if (query.isNotEmpty)
                         ListTile(
-                          leading: const CircleAvatar(
-                            radius: 16,
-                            backgroundColor: Color(0xFFFFF1E6),
-                            child: Icon(Icons.auto_awesome, size: 16, color: Color(0xFFFF5A00)),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset('assets/logo_app.jpeg', width: 32, height: 32, fit: BoxFit.cover),
                           ),
                           title: Text(
-                            'Teach "$query" as AI Session',
+                            'Teach "$query"',
                             style: const TextStyle(
                               color: Color(0xFFFF5A00),
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          subtitle: const Text('Custom interactive whiteboard lesson', style: TextStyle(fontSize: 11.5)),
+                          subtitle: const Text('Start interactive blackboard lesson', style: TextStyle(fontSize: 11.5)),
                           trailing: const Icon(Icons.play_arrow_rounded, color: Color(0xFFFF5A00)),
                           onTap: () => _launchSessionPlayer(topic: query, mode: 'session'),
                         ),
@@ -970,158 +951,6 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   ),
           ),
         ),
-      ],
-    );
-  }
-
-  // ==================== TAB 3: AI COURSE (Matches Jeet AI Video!) ====================
-  Widget _buildAiCourseTab() {
-    final q = _courseSearchCtrl.text.trim().toLowerCase();
-    final filtered = _courses.where((c) {
-      if (q.isEmpty) return true;
-      return c.title.toLowerCase().contains(q) || c.subtitle.toLowerCase().contains(q);
-    }).toList();
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFF3E8DF)),
-          ),
-          child: TextField(
-            controller: _courseSearchCtrl,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
-            decoration: const InputDecoration(
-              hintText: 'Search NEET XI, NEET XII, Crash Course...',
-              hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
-              border: InputBorder.none,
-            ),
-          ),
-        ),
-        for (final course in filtered)
-          Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFFFFFFF), Color(0xFFF5F8FF), Color(0xFFFFF5EE)],
-              ),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            course.title,
-                            style: const TextStyle(
-                              color: Color(0xFF111827),
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${course.totalSessions} AI Sessions • ${course.practicePapers} Practice Papers • ${course.testsCount} Tests',
-                            style: const TextStyle(color: Color(0xFF4B5563), fontSize: 11.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          course.durationLabel,
-                          style: const TextStyle(
-                            color: Color(0xFF2563EB),
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const Text(
-                          'Course Duration',
-                          style: TextStyle(color: Color(0xFF6B7280), fontSize: 10.5),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                for (final subj in course.subjects)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          subj.name,
-                          style: const TextStyle(
-                            color: Color(0xFF111827),
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          '${subj.totalSessions} AI Sessions • ${subj.practicePapers} Practice Papers • ${subj.testsCount} Tests',
-                          style: const TextStyle(color: Color(0xFF6B7280), fontSize: 11.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => NaAiCourseDetailScreen(
-                            course: course,
-                            language: _language,
-                            onRefreshCatalog: _refreshHistoryAndCatalog,
-                          ),
-                        ),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFFD97706),
-                      side: const BorderSide(color: Color(0xFFFED7AA)),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text(
-                      course.completedSessions > 0 ? 'Continue Learning' : 'Start Learning Free',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }

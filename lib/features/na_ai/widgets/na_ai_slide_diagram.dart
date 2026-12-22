@@ -2,16 +2,18 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'na_ai_diagrams.dart';
 
-/// Renders clean Jeet-AI style vector/card diagrams on white presentation slides.
+/// Renders schematic vector/card diagrams for presentation slides (dark blackboard or light card).
 class NaAiSlideDiagram extends StatelessWidget {
   const NaAiSlideDiagram({
     super.key,
     required this.diagram,
     this.diagramId,
+    this.darkBoard = true,
   });
 
   final Map<String, dynamic> diagram;
   final String? diagramId;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -26,35 +28,39 @@ class NaAiSlideDiagram extends StatelessWidget {
     Widget body;
     switch (type) {
       case 'motion_1d':
-        body = _Motion1dCanvas(diagram: diagram);
+        body = _Motion1dCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
       case 'vector':
-        body = _VectorCanvas(diagram: diagram);
+        body = _VectorCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
       case 'graph':
-        body = _GraphCanvas(diagram: diagram);
+        body = _GraphCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
       case 'reaction':
-        body = _ReactionCanvas(diagram: diagram);
+        body = _ReactionCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
       case 'comparison':
-        body = _ComparisonCanvas(diagram: diagram);
+        body = _ComparisonCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
       case 'flowchart':
       default:
-        body = _FlowchartCanvas(diagram: diagram);
+        body = _FlowchartCanvas(diagram: diagram, darkBoard: darkBoard);
         break;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFF2B68E), width: 1.5),
+        color: darkBoard ? const Color(0xFF0F131A) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: darkBoard ? const Color(0x88FF5A00) : const Color(0xFFF2B68E),
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF5A00).withValues(alpha: 0.06),
+            color: (darkBoard ? Colors.black : const Color(0xFFFF5A00))
+                .withValues(alpha: darkBoard ? 0.35 : 0.06),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -67,8 +73,8 @@ class NaAiSlideDiagram extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF1F2937),
+              style: TextStyle(
+                color: darkBoard ? Colors.white : const Color(0xFF1F2937),
                 fontSize: 13.5,
                 fontWeight: FontWeight.w800,
               ),
@@ -81,8 +87,8 @@ class NaAiSlideDiagram extends StatelessWidget {
             Text(
               caption,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF6B7280),
+              style: TextStyle(
+                color: darkBoard ? const Color(0xFFFFA66B) : const Color(0xFF6B7280),
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
               ),
@@ -95,8 +101,9 @@ class NaAiSlideDiagram extends StatelessWidget {
 }
 
 class _Motion1dCanvas extends StatelessWidget {
-  const _Motion1dCanvas({required this.diagram});
+  const _Motion1dCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -113,23 +120,23 @@ class _Motion1dCanvas extends StatelessWidget {
         children: [
           CustomPaint(
             size: const Size(double.infinity, 128),
-            painter: _Motion1dPainter(bodies: bodies),
+            painter: _Motion1dPainter(bodies: bodies, darkBoard: darkBoard),
           ),
           if (highlightEq.isNotEmpty)
             Positioned(
-              right: 8,
-              top: 26,
+              right: 6,
+              top: 24,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
+                  color: darkBoard ? const Color(0x33FF5A00) : const Color(0xFFFFF7ED),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.4)),
+                  border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.55)),
                 ),
                 child: Text(
                   highlightEq,
-                  style: const TextStyle(
-                    color: Color(0xFFD9531E),
+                  style: TextStyle(
+                    color: darkBoard ? const Color(0xFFFFA66B) : const Color(0xFFD9531E),
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
                   ),
@@ -143,23 +150,25 @@ class _Motion1dCanvas extends StatelessWidget {
 }
 
 class _Motion1dPainter extends CustomPainter {
-  _Motion1dPainter({required this.bodies});
+  _Motion1dPainter({required this.bodies, required this.darkBoard});
   final List<Map<String, dynamic>> bodies;
+  final bool darkBoard;
 
   @override
   void paint(Canvas canvas, Size size) {
     final trackPaint = Paint()
-      ..color = const Color(0xFF475569)
+      ..color = darkBoard ? const Color(0xFF64748B) : const Color(0xFF475569)
       ..strokeWidth = 1.6;
-    final boxFill = Paint()..color = const Color(0xFFF8FAFC);
+    final boxFill = Paint()..color = darkBoard ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC);
     final boxStroke = Paint()
-      ..color = const Color(0xFF1E293B)
+      ..color = darkBoard ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     final arrowPaint = Paint()
-      ..color = const Color(0xFF0F172A)
+      ..color = darkBoard ? Colors.white : const Color(0xFF0F172A)
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
+    final textCol = darkBoard ? const Color(0xFFE2E8F0) : const Color(0xFF334155);
 
     final rowCount = bodies.isEmpty ? 2 : math.min(2, bodies.length);
     for (int i = 0; i < rowCount; i++) {
@@ -168,54 +177,48 @@ class _Motion1dPainter extends CustomPainter {
           : {'label': 'Body ${i + 1}', 'velocity': 'v', 'dir': i == 0 ? 'left' : 'right'};
       final yBase = i == 0 ? 44.0 : 98.0;
 
-      // Track line
       canvas.drawLine(Offset(10, yBase), Offset(size.width - 10, yBase), trackPaint);
 
-      // Train / Body rectangle
       final xCenter = i == 0 ? size.width * 0.56 : size.width * 0.40;
       final rect = Rect.fromCenter(center: Offset(xCenter, yBase - 14), width: 92, height: 22);
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)), boxFill);
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)), boxStroke);
 
-      // Windows
       for (int w = 0; w < 4; w++) {
         final wx = rect.left + 10 + w * 20.0;
         canvas.drawRect(Rect.fromLTWH(wx, rect.top + 5, 12, 10), boxStroke);
       }
 
-      // Observer dot
       if (b['observer'] == true) {
         canvas.drawCircle(
           Offset(rect.right - 22, rect.center.dy),
           4.5,
           Paint()..color = const Color(0xFFFF5A00),
         );
-        _drawText(canvas, 'observer', Offset(rect.right - 40, rect.top - 14), const Color(0xFF475569), 9.5);
+        _drawText(canvas, 'observer', Offset(rect.right - 40, rect.top - 14), textCol, 9.5);
       }
 
-      // Label
       final lbl = (b['label'] ?? '').toString();
       _drawText(
         canvas,
         lbl,
         Offset(xCenter - 20, i == 0 ? rect.top - 14 : yBase + 4),
-        const Color(0xFF334155),
+        textCol,
         10,
       );
 
-      // Velocity arrow
       final dir = (b['dir'] ?? 'right').toString().toLowerCase();
       final vel = (b['velocity'] ?? 'v').toString();
       if (dir == 'left') {
         final start = Offset(rect.left - 8, rect.center.dy);
         final end = Offset(rect.left - 44, rect.center.dy);
         _drawArrow(canvas, start, end, arrowPaint);
-        _drawText(canvas, vel, Offset(end.dx + 10, end.dy - 14), const Color(0xFF0F172A), 10.5, bold: true);
+        _drawText(canvas, vel, Offset(end.dx + 10, end.dy - 14), arrowPaint.color, 10.5, bold: true);
       } else {
         final start = Offset(rect.right + 8, rect.center.dy);
         final end = Offset(rect.right + 44, rect.center.dy);
         _drawArrow(canvas, start, end, arrowPaint);
-        _drawText(canvas, vel, Offset(start.dx + 8, start.dy - 14), const Color(0xFF0F172A), 10.5, bold: true);
+        _drawText(canvas, vel, Offset(start.dx + 8, start.dy - 14), arrowPaint.color, 10.5, bold: true);
       }
     }
   }
@@ -248,8 +251,9 @@ class _Motion1dPainter extends CustomPainter {
 }
 
 class _VectorCanvas extends StatelessWidget {
-  const _VectorCanvas({required this.diagram});
+  const _VectorCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -265,18 +269,22 @@ class _VectorCanvas extends StatelessWidget {
         SizedBox(
           height: 118,
           width: double.infinity,
-          child: CustomPaint(painter: _VectorPainter(vectors: vectors)),
+          child: CustomPaint(painter: _VectorPainter(vectors: vectors, darkBoard: darkBoard)),
         ),
         if (resultant.isNotEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
+              color: darkBoard ? const Color(0x28FF5A00) : const Color(0xFFFFF7ED),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
               resultant,
-              style: const TextStyle(color: Color(0xFFD9531E), fontSize: 11.5, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                color: darkBoard ? const Color(0xFFFFA66B) : const Color(0xFFD9531E),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
       ],
@@ -285,14 +293,15 @@ class _VectorCanvas extends StatelessWidget {
 }
 
 class _VectorPainter extends CustomPainter {
-  _VectorPainter({required this.vectors});
+  _VectorPainter({required this.vectors, required this.darkBoard});
   final List<Map<String, dynamic>> vectors;
+  final bool darkBoard;
 
   @override
   void paint(Canvas canvas, Size size) {
     final origin = Offset(size.width * 0.28, size.height * 0.78);
     final axisPaint = Paint()
-      ..color = const Color(0xFFCBD5E1)
+      ..color = darkBoard ? const Color(0xFF475569) : const Color(0xFFCBD5E1)
       ..strokeWidth = 1.2;
     canvas.drawLine(Offset(20, origin.dy), Offset(size.width - 20, origin.dy), axisPaint);
     canvas.drawLine(Offset(origin.dx, 14), Offset(origin.dx, size.height - 10), axisPaint);
@@ -308,10 +317,10 @@ class _VectorPainter extends CustomPainter {
       final deg = (double.tryParse(v['angle_deg']?.toString() ?? '0') ?? 0) * math.pi / 180;
       final cName = (v['color'] ?? 'orange').toString();
       final col = cName == 'blue'
-          ? const Color(0xFF2563EB)
+          ? (darkBoard ? const Color(0xFF60A5FA) : const Color(0xFF2563EB))
           : cName == 'green'
-              ? const Color(0xFF059669)
-              : const Color(0xFFFF5A00);
+              ? (darkBoard ? const Color(0xFF34D399) : const Color(0xFF059669))
+              : const Color(0xFFFF7A2F);
       const len = 76.0;
       final end = Offset(origin.dx + len * math.cos(deg), origin.dy - len * math.sin(deg));
       final p = Paint()
@@ -345,8 +354,9 @@ class _VectorPainter extends CustomPainter {
 }
 
 class _GraphCanvas extends StatelessWidget {
-  const _GraphCanvas({required this.diagram});
+  const _GraphCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -358,6 +368,7 @@ class _GraphCanvas extends StatelessWidget {
           xLabel: (diagram['x_label'] ?? 'x').toString(),
           yLabel: (diagram['y_label'] ?? 'y').toString(),
           curve: (diagram['curve'] ?? 'linear_up').toString(),
+          darkBoard: darkBoard,
         ),
       ),
     );
@@ -365,10 +376,11 @@ class _GraphCanvas extends StatelessWidget {
 }
 
 class _GraphPainter extends CustomPainter {
-  _GraphPainter({required this.xLabel, required this.yLabel, required this.curve});
+  _GraphPainter({required this.xLabel, required this.yLabel, required this.curve, required this.darkBoard});
   final String xLabel;
   final String yLabel;
   final String curve;
+  final bool darkBoard;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -377,13 +389,13 @@ class _GraphPainter extends CustomPainter {
     final right = Offset(size.width - 20, size.height - 24);
 
     final axisPaint = Paint()
-      ..color = const Color(0xFF334155)
+      ..color = darkBoard ? const Color(0xFFCBD5E1) : const Color(0xFF334155)
       ..strokeWidth = 1.6;
     canvas.drawLine(origin, top, axisPaint);
     canvas.drawLine(origin, right, axisPaint);
 
     final curvePaint = Paint()
-      ..color = const Color(0xFFFF5A00)
+      ..color = const Color(0xFFFF7A2F)
       ..strokeWidth = 2.6
       ..style = PaintingStyle.stroke;
 
@@ -423,14 +435,15 @@ class _GraphPainter extends CustomPainter {
     }
     canvas.drawPath(path, curvePaint);
 
+    final labelCol = darkBoard ? const Color(0xFFE2E8F0) : const Color(0xFF475569);
     final tx = TextPainter(
-      text: TextSpan(text: xLabel, style: const TextStyle(color: Color(0xFF475569), fontSize: 10.5, fontWeight: FontWeight.w700)),
+      text: TextSpan(text: xLabel, style: TextStyle(color: labelCol, fontSize: 10.5, fontWeight: FontWeight.w700)),
       textDirection: TextDirection.ltr,
     )..layout();
     tx.paint(canvas, Offset(right.dx - tx.width, origin.dy + 4));
 
     final ty = TextPainter(
-      text: TextSpan(text: yLabel, style: const TextStyle(color: Color(0xFF475569), fontSize: 10.5, fontWeight: FontWeight.w700)),
+      text: TextSpan(text: yLabel, style: TextStyle(color: labelCol, fontSize: 10.5, fontWeight: FontWeight.w700)),
       textDirection: TextDirection.ltr,
     )..layout();
     ty.paint(canvas, Offset(6, top.dy));
@@ -441,8 +454,9 @@ class _GraphPainter extends CustomPainter {
 }
 
 class _FlowchartCanvas extends StatelessWidget {
-  const _FlowchartCanvas({required this.diagram});
+  const _FlowchartCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -460,18 +474,24 @@ class _FlowchartCanvas extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: i == 0
-                  ? const Color(0xFFFFF7ED)
-                  : i == steps.length - 1
-                      ? const Color(0xFFECFDF5)
-                      : const Color(0xFFF8FAFC),
+              color: darkBoard
+                  ? (i == 0
+                      ? const Color(0x28FF5A00)
+                      : i == steps.length - 1
+                          ? const Color(0x2410B981)
+                          : const Color(0xFF1E293B))
+                  : (i == 0
+                      ? const Color(0xFFFFF7ED)
+                      : i == steps.length - 1
+                          ? const Color(0xFFECFDF5)
+                          : const Color(0xFFF8FAFC)),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: i == 0
-                    ? const Color(0xFFFF5A00).withValues(alpha: 0.45)
+                    ? const Color(0xFFFF5A00).withValues(alpha: 0.65)
                     : i == steps.length - 1
-                        ? const Color(0xFF10B981).withValues(alpha: 0.5)
-                        : const Color(0xFFCBD5E1),
+                        ? const Color(0xFF10B981).withValues(alpha: 0.65)
+                        : (darkBoard ? const Color(0xFF475569) : const Color(0xFFCBD5E1)),
               ),
             ),
             child: Column(
@@ -479,14 +499,21 @@ class _FlowchartCanvas extends StatelessWidget {
                 Text(
                   (steps[i]['label'] ?? '').toString(),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 12, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: darkBoard ? Colors.white : const Color(0xFF0F172A),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 if ((steps[i]['sub'] ?? '').toString().isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
                     steps[i]['sub'].toString(),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFF475569), fontSize: 10.5),
+                    style: TextStyle(
+                      color: darkBoard ? Colors.white70 : const Color(0xFF475569),
+                      fontSize: 10.5,
+                    ),
                   ),
                 ],
               ],
@@ -495,7 +522,7 @@ class _FlowchartCanvas extends StatelessWidget {
           if (i < steps.length - 1)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 2),
-              child: Icon(Icons.arrow_downward_rounded, size: 15, color: Color(0xFFFF5A00)),
+              child: Icon(Icons.arrow_downward_rounded, size: 15, color: Color(0xFFFF7A2F)),
             ),
         ],
       ],
@@ -504,8 +531,9 @@ class _FlowchartCanvas extends StatelessWidget {
 }
 
 class _ReactionCanvas extends StatelessWidget {
-  const _ReactionCanvas({required this.diagram});
+  const _ReactionCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -515,9 +543,9 @@ class _ReactionCanvas extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBF7),
+        color: darkBoard ? const Color(0xFF1E293B) : const Color(0xFFFFFBF7),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFED7AA)),
+        border: Border.all(color: darkBoard ? const Color(0x66FF5A00) : const Color(0xFFFED7AA)),
       ),
       child: Row(
         children: [
@@ -525,7 +553,11 @@ class _ReactionCanvas extends StatelessWidget {
             child: Text(
               reactants,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12.5, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                color: darkBoard ? Colors.white : const Color(0xFF1E293B),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           Padding(
@@ -535,9 +567,9 @@ class _ReactionCanvas extends StatelessWidget {
                 if (condition.isNotEmpty)
                   Text(
                     condition,
-                    style: const TextStyle(color: Color(0xFFFF5A00), fontSize: 10, fontWeight: FontWeight.w700),
+                    style: const TextStyle(color: Color(0xFFFFA66B), fontSize: 10, fontWeight: FontWeight.w700),
                   ),
-                const Icon(Icons.arrow_forward_rounded, color: Color(0xFFFF5A00), size: 20),
+                const Icon(Icons.arrow_forward_rounded, color: Color(0xFFFF7A2F), size: 20),
               ],
             ),
           ),
@@ -545,7 +577,11 @@ class _ReactionCanvas extends StatelessWidget {
             child: Text(
               products,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF047857), fontSize: 12.5, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: darkBoard ? const Color(0xFF34D399) : const Color(0xFF047857),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -555,8 +591,9 @@ class _ReactionCanvas extends StatelessWidget {
 }
 
 class _ComparisonCanvas extends StatelessWidget {
-  const _ComparisonCanvas({required this.diagram});
+  const _ComparisonCanvas({required this.diagram, required this.darkBoard});
   final Map<String, dynamic> diagram;
+  final bool darkBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -568,9 +605,9 @@ class _ComparisonCanvas extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: _col(lTitle, lItems, const Color(0xFFFF5A00))),
+        Expanded(child: _col(lTitle, lItems, const Color(0xFFFF7A2F))),
         const SizedBox(width: 8),
-        Expanded(child: _col(rTitle, rItems, const Color(0xFF2563EB))),
+        Expanded(child: _col(rTitle, rItems, darkBoard ? const Color(0xFF60A5FA) : const Color(0xFF2563EB))),
       ],
     );
   }
@@ -579,9 +616,9 @@ class _ComparisonCanvas extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
+        color: color.withValues(alpha: darkBoard ? 0.14 : 0.06),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -591,11 +628,16 @@ class _ComparisonCanvas extends StatelessWidget {
           for (final it in items)
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
-              child: Text('• $it', style: const TextStyle(color: Color(0xFF334155), fontSize: 11)),
+              child: Text(
+                '• $it',
+                style: TextStyle(
+                  color: darkBoard ? Colors.white.withValues(alpha: 0.9) : const Color(0xFF334155),
+                  fontSize: 11,
+                ),
+              ),
             ),
         ],
       ),
     );
   }
 }
-

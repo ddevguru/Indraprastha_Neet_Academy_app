@@ -222,7 +222,7 @@ class NaAiRepository {
     String subject = '',
     String chapter = '',
     String mode = 'session',
-    String language = 'hinglish',
+    String language = 'english',
     int? conversationId,
     String? imageBase64,
     String? imageMime,
@@ -312,7 +312,7 @@ class NaAiRepository {
       'layout': 'concept_diagram',
       'breadcrumb': 'QUICK CLARIFICATION',
       ...clar,
-      'check_in': {'enabled': true, 'prompt': 'Ab samajh aaya?'},
+      'check_in': {'enabled': true, 'prompt': 'Is it clear now?'},
     });
   }
 

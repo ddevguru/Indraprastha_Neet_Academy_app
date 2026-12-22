@@ -12,23 +12,25 @@ class NaAiPenOverlay extends StatelessWidget {
     required this.annotations,
     required this.progress,
     required this.targetRects,
+    this.darkBoard = true,
   });
 
   final List<NaAiSlideAnnotation> annotations;
   final double progress;
   final Map<String, Rect> targetRects;
+  final bool darkBoard;
 
   Color _resolveColor(String c) {
     switch (c.toLowerCase()) {
       case 'blue':
-        return const Color(0xFF1D6CE0);
+        return darkBoard ? const Color(0xFF60A5FA) : const Color(0xFF1D6CE0);
       case 'green':
-        return const Color(0xFF1B8A4B);
+        return darkBoard ? const Color(0xFF34D399) : const Color(0xFF1B8A4B);
       case 'orange':
-        return const Color(0xFFFF5A00);
+        return darkBoard ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00);
       case 'red':
       default:
-        return const Color(0xFFC81E1E);
+        return darkBoard ? const Color(0xFFFF5E5E) : const Color(0xFFC81E1E);
     }
   }
 
