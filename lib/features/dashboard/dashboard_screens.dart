@@ -352,7 +352,7 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
                           ),
                           SizedBox(height: 3),
                           Text(
-                            'Interactive Whiteboard • NCERT & Notes Citations • Diagrams',
+                            'Interactive AI Sessions • Live Pen Whiteboard • Hinglish Voice & Doubts',
                             style: TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ],

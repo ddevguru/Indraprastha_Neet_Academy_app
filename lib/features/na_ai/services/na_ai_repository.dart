@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -121,12 +122,12 @@ class NaAiRepository {
     final payload = <String, dynamic>{
       'question': question,
       'mode': mode,
-      'subject_id': ?subjectId,
-      'class_id': ?classId,
-      'chapter_id': ?chapterId,
-      'conversation_id': ?conversationId,
-      'image_base64': ?imageBase64,
-      'image_mime': ?imageMime,
+      if (subjectId != null) 'subject_id': subjectId,
+      if (classId != null) 'class_id': classId,
+      if (chapterId != null) 'chapter_id': chapterId,
+      if (conversationId != null) 'conversation_id': conversationId,
+      if (imageBase64 != null) 'image_base64': imageBase64,
+      if (imageMime != null) 'image_mime': imageMime,
     };
     final res = await http.post(
       Uri.parse('$baseUrl/na-ai/student/chat'),
@@ -179,6 +180,152 @@ class NaAiRepository {
       headers: await _headers(),
       body: jsonEncode({'rating': rating, 'comment': comment}),
     );
+  }
+
+  // ==================== JEET AI INTERACTIVE SESSION APIs ====================
+
+  Future<List<NaAiCourse>> fetchCourseCatalog() async {
+    final res = await http.get(
+      Uri.parse('$baseUrl/na-ai/student/catalog'),
+      headers: await _headers(),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to load AI courses (${res.statusCode})');
+    }
+    final data = jsonDecode(res.body);
+    final list = data['courses'] as List? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => NaAiCourse.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<NaAiSessionItem>> searchSessions(String query) async {
+    final res = await http.get(
+      Uri.parse('$baseUrl/na-ai/student/sessions/search?q=${Uri.encodeQueryComponent(query)}'),
+      headers: await _headers(),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to search AI sessions (${res.statusCode})');
+    }
+    final data = jsonDecode(res.body);
+    final list = data['sessions'] as List? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => NaAiSessionItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<({int conversationId, NaAiSlideDeck deck, String? extractedQuestion})> createInteractiveSession({
+    String topic = '',
+    String question = '',
+    String subject = '',
+    String chapter = '',
+    String mode = 'session',
+    String language = 'hinglish',
+    int? conversationId,
+    String? imageBase64,
+    String? imageMime,
+  }) async {
+    final payload = <String, dynamic>{
+      'topic': topic,
+      'question': question,
+      'subject': subject,
+      'chapter': chapter,
+      'mode': mode,
+      'language': language,
+      if (conversationId != null) 'conversation_id': conversationId,
+      if (imageBase64 != null) 'image_base64': imageBase64,
+      if (imageMime != null) 'image_mime': imageMime,
+    };
+    final res = await http.post(
+      Uri.parse('$baseUrl/na-ai/student/session'),
+      headers: await _headers(),
+      body: jsonEncode(payload),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      String msg = 'Failed to prepare lesson (${res.statusCode})';
+      try {
+        final err = jsonDecode(res.body);
+        msg = err['error']?.toString() ?? msg;
+      } catch (_) {}
+      throw Exception(msg);
+    }
+    final data = jsonDecode(res.body);
+    return (
+      conversationId: int.tryParse(data['conversation_id']?.toString() ?? '0') ?? 0,
+      deck: NaAiSlideDeck.fromJson(Map<String, dynamic>.from(data['deck'] as Map)),
+      extractedQuestion: data['extracted_question']?.toString(),
+    );
+  }
+
+  Future<void> updateSessionProgress({
+    required String sessionId,
+    String courseId = '',
+    String subjectSlug = '',
+    String chapterName = '',
+    String topicTitle = '',
+    required int lastSlide,
+    required int totalSlides,
+    bool completed = false,
+  }) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/na-ai/student/session/progress'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'session_id': sessionId,
+          'course_id': courseId,
+          'subject_slug': subjectSlug,
+          'chapter_name': chapterName,
+          'topic_title': topicTitle,
+          'last_slide': lastSlide,
+          'total_slides': totalSlides,
+          'completed': completed,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<NaAiSlide> clarifySlide({
+    required String slideTitle,
+    required List<String> slidePoints,
+    String userDoubt = '',
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/na-ai/student/slide-clarify'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'slide_title': slideTitle,
+        'slide_points': slidePoints,
+        'user_doubt': userDoubt,
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to clarify slide');
+    }
+    final data = jsonDecode(res.body);
+    final clar = Map<String, dynamic>.from(data['clarification'] as Map);
+    return NaAiSlide.fromJson({
+      'slide_number': 1,
+      'total_slides': 1,
+      'layout': 'concept_diagram',
+      'breadcrumb': 'QUICK CLARIFICATION',
+      ...clar,
+      'check_in': {'enabled': true, 'prompt': 'Ab samajh aaya?'},
+    });
+  }
+
+  Future<Uint8List> fetchTtsAudioBytes(String text, {String voice = 'coral'}) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/na-ai/student/tts'),
+      headers: await _headers(),
+      body: jsonEncode({'text': text, 'voice': voice}),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('TTS failed (${res.statusCode})');
+    }
+    return res.bodyBytes;
   }
 }
 

@@ -11,6 +11,14 @@ const {
   extractQuestionFromImage,
   transcribeAudio,
 } = require('../services/naAiService');
+const {
+  ensureSessionTables,
+  getCourseCatalog,
+  searchSessions,
+  generateInteractiveSlideDeck,
+  clarifySlideConcept,
+  synthesizeSpeechMp3,
+} = require('../services/naAiSessionService');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -293,6 +301,185 @@ router.post('/student/feedback', userAuth, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== JEET-AI STYLE INTERACTIVE SESSION ROUTES ====================
+
+router.get('/student/catalog', userAuth, async (req, res) => {
+  try {
+    const courses = await getCourseCatalog(pool, req.user.id);
+    res.json({ success: true, courses });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/student/sessions/search', userAuth, async (req, res) => {
+  try {
+    const q = String(req.query.q || '');
+    const sessions = searchSessions(q);
+    res.json({ success: true, sessions });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/student/session', userAuth, upload.single('image'), async (req, res) => {
+  try {
+    const {
+      topic = '',
+      question = '',
+      subject = '',
+      chapter = '',
+      mode = 'session',
+      language = 'hinglish',
+      conversation_id = null,
+      image_base64 = null,
+      image_mime = 'image/jpeg',
+    } = req.body || {};
+
+    let effectiveQuestion = String(question || '').trim();
+    let extractedQuestion = null;
+    const rawImgB64 = req.file ? req.file.buffer.toString('base64') : image_base64;
+    const effectiveMime = req.file ? req.file.mimetype : image_mime;
+
+    if (rawImgB64) {
+      extractedQuestion = await extractQuestionFromImage({
+        base64Data: rawImgB64,
+        mimeType: effectiveMime || 'image/jpeg',
+        userPrompt: effectiveQuestion,
+      });
+      effectiveQuestion = effectiveQuestion
+        ? `${effectiveQuestion}\n\n[Question from Uploaded Image]:\n${extractedQuestion}`
+        : extractedQuestion;
+    }
+
+    const effectiveTopic = String(topic || effectiveQuestion).trim();
+    if (!effectiveTopic) {
+      return res.status(400).json({ error: 'Topic, question, or image is required' });
+    }
+
+    const studentName = req.user.full_name || 'Student';
+    const { deck, grounded_chunks } = await generateInteractiveSlideDeck(pool, {
+      topic: effectiveTopic,
+      subject,
+      chapter,
+      mode,
+      studentName,
+      language,
+      question: effectiveQuestion,
+    });
+
+    // Save into conversation history
+    let convId = conversation_id ? parseInt(conversation_id, 10) : null;
+    if (!convId) {
+      const ins = await pool.query(
+        `INSERT INTO naai_conversations (user_id, title, mode, subject_id)
+         VALUES ($1, $2, $3, NULL) RETURNING id`,
+        [req.user.id, deck.session_title.slice(0, 80), mode]
+      );
+      convId = ins.rows[0].id;
+    } else {
+      await pool.query(
+        'UPDATE naai_conversations SET mode = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND user_id = $3',
+        [mode, convId, req.user.id]
+      );
+    }
+
+    await pool.query(
+      `INSERT INTO naai_messages (conversation_id, role, content, mode)
+       VALUES ($1, 'student', $2, $3)`,
+      [convId, effectiveTopic, mode]
+    );
+    await pool.query(
+      `INSERT INTO naai_messages (conversation_id, role, content, mode, lesson_json)
+       VALUES ($1, 'assistant', $2, $3, $4)`,
+      [convId, deck.session_title, mode, JSON.stringify(deck)]
+    );
+
+    res.json({
+      success: true,
+      conversation_id: convId,
+      extracted_question: extractedQuestion,
+      grounded_chunks,
+      deck,
+    });
+  } catch (err) {
+    console.error('[NAAI_SESSION_ERROR]', err);
+    res.status(500).json({ error: err.message || 'Failed to generate interactive AI session' });
+  }
+});
+
+router.post('/student/session/progress', userAuth, async (req, res) => {
+  try {
+    await ensureSessionTables(pool);
+    const {
+      session_id,
+      course_id = '',
+      subject_slug = '',
+      chapter_name = '',
+      topic_title = '',
+      last_slide = 1,
+      total_slides = 1,
+      completed = false,
+    } = req.body || {};
+    if (!session_id) return res.status(400).json({ error: 'session_id is required' });
+
+    await pool.query(
+      `INSERT INTO naai_session_progress (
+         user_id, session_id, course_id, subject_slug, chapter_name, topic_title,
+         last_slide, total_slides, completed, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+       ON CONFLICT (user_id, session_id) DO UPDATE SET
+         last_slide = GREATEST(naai_session_progress.last_slide, EXCLUDED.last_slide),
+         total_slides = EXCLUDED.total_slides,
+         completed = naai_session_progress.completed OR EXCLUDED.completed,
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        req.user.id,
+        String(session_id),
+        String(course_id),
+        String(subject_slug),
+        String(chapter_name),
+        String(topic_title),
+        parseInt(last_slide, 10) || 1,
+        parseInt(total_slides, 10) || 1,
+        Boolean(completed),
+      ]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/student/slide-clarify', userAuth, async (req, res) => {
+  try {
+    const { slide_title = '', slide_points = [], user_doubt = '' } = req.body || {};
+    const clarification = await clarifySlideConcept({
+      slideTitle: String(slide_title),
+      slidePoints: Array.isArray(slide_points) ? slide_points.map(String) : [],
+      userDoubt: String(user_doubt || ''),
+      studentName: req.user.full_name || 'Student',
+    });
+    res.json({ success: true, clarification });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to clarify slide' });
+  }
+});
+
+router.post('/student/tts', userAuth, async (req, res) => {
+  try {
+    const { text = '', voice = 'coral' } = req.body || {};
+    const audioBuf = await synthesizeSpeechMp3({ text, voice });
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', audioBuf.length);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(audioBuf);
+  } catch (err) {
+    console.warn('[NAAI_TTS_ERROR]', err.message);
+    res.status(500).json({ error: err.message || 'TTS generation failed' });
   }
 });
 

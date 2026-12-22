@@ -2,16 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
-import '../../../theme/app_tokens.dart';
 import '../models/na_ai_models.dart';
 import '../services/na_ai_repository.dart';
 import '../widgets/na_ai_whiteboard.dart';
+import 'na_ai_course_detail_screen.dart';
+import 'na_ai_slide_player_screen.dart';
 
 class NaAiScreen extends StatefulWidget {
   const NaAiScreen({super.key});
@@ -22,14 +21,18 @@ class NaAiScreen extends StatefulWidget {
 
 class _NaAiScreenState extends State<NaAiScreen> {
   final _repo = NaAiRepository();
-  final _questionCtrl = TextEditingController();
-  final _scrollCtrl = ScrollController();
-  final _tts = FlutterTts();
+  final _doubtCtrl = TextEditingController();
+  final _sessionSearchCtrl = TextEditingController();
+  final _courseSearchCtrl = TextEditingController();
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
 
-  bool _loadingInit = true;
-  bool _sending = false;
+  // 0: AI Doubt, 1: AI Session, 2: AI Course (defaults to AI Session or AI Doubt)
+  int _activeTab = 1;
+  String _language = 'hinglish'; // hinglish | english
+
+  bool _loadingCatalog = true;
+  bool _loadingSearch = false;
   bool _recording = false;
   bool _transcribing = false;
   String? _error;
@@ -37,225 +40,140 @@ class _NaAiScreenState extends State<NaAiScreen> {
   File? _selectedImage;
   String? _selectedImageMime;
 
+  List<NaAiCourse> _courses = [];
+  List<NaAiSessionItem> _sessionResults = [];
   List<NaAiConversationSummary> _conversations = [];
-  String _mode = 'learn'; // learn | doubt | revision
-
-  int? _activeConvId;
-  NaAiStructuredLesson? _activeLesson;
-  int _visibleCount = 1;
-  int _activeBlockIndex = 0;
-  double _speechProgress = -1.0;
-  bool _showCitations = true;
-  bool _feedbackSent = false;
-
-  Timer? _autoStepTimer;
-  bool _autoPlaying = false;
-  bool _voiceEnabled = true;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
     super.initState();
-    _initTts();
     _loadInitial();
-  }
-
-  Future<void> _initTts() async {
-    try {
-      await _tts.setLanguage('en-IN');
-      await _tts.setSpeechRate(0.50);
-      await _tts.setPitch(1.05);
-      await _tts.setVolume(1.0);
-      final voices = await _tts.getVoices;
-      if (voices is List) {
-        Map<String, String>? chosen;
-        for (final v in voices) {
-          if (v is Map) {
-            final name = (v['name'] ?? '').toString().toLowerCase();
-            final locale = (v['locale'] ?? '').toString().toLowerCase();
-            if (locale.contains('en-in') || locale.contains('en_in') || name.contains('india')) {
-              final mapVoice = {
-                'name': (v['name'] ?? '').toString(),
-                'locale': (v['locale'] ?? '').toString(),
-              };
-              if (name.contains('female') || name.contains('in-x-ene') || name.contains('in-x-end')) {
-                chosen = mapVoice;
-                break;
-              }
-              chosen ??= mapVoice;
-            }
-          }
-        }
-        if (chosen != null) {
-          await _tts.setVoice(chosen);
-        }
-      }
-      _tts.setProgressHandler((String text, int start, int end, String word) {
-        if (!mounted || text.isEmpty) return;
-        final prog = (start / text.length).clamp(0.0, 1.0);
-        setState(() => _speechProgress = prog);
-      });
-      _tts.setCompletionHandler(() {
-        if (!mounted || !_autoPlaying || _activeLesson == null) return;
-        if (_activeBlockIndex + 1 < _activeLesson!.blocks.length) {
-          final nextIdx = _activeBlockIndex + 1;
-          setState(() {
-            if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
-            _activeBlockIndex = nextIdx;
-            _speechProgress = -1.0;
-          });
-          _speakBlock(nextIdx);
-        } else {
-          setState(() {
-            _autoPlaying = false;
-            _speechProgress = -1.0;
-          });
-        }
-      });
-    } catch (_) {}
   }
 
   @override
   void dispose() {
-    _autoStepTimer?.cancel();
-    _tts.stop();
+    _searchDebounce?.cancel();
     _recorder.dispose();
-    _questionCtrl.dispose();
-    _scrollCtrl.dispose();
+    _doubtCtrl.dispose();
+    _sessionSearchCtrl.dispose();
+    _courseSearchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _loadInitial() async {
     setState(() {
-      _loadingInit = true;
+      _loadingCatalog = true;
       _error = null;
     });
     try {
-      final convs = await _repo.fetchConversations();
+      final results = await Future.wait([
+        _repo.fetchCourseCatalog(),
+        _repo.searchSessions(''),
+        _repo.fetchConversations(),
+      ]);
       if (!mounted) return;
       setState(() {
-        _conversations = convs;
-        _loadingInit = false;
+        _courses = results[0] as List<NaAiCourse>;
+        _sessionResults = results[1] as List<NaAiSessionItem>;
+        _conversations = results[2] as List<NaAiConversationSummary>;
+        _loadingCatalog = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadingInit = false;
+        _loadingCatalog = false;
         _error = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
 
-  void _startNewChat() {
-    _autoStepTimer?.cancel();
-    _tts.stop();
-    setState(() {
-      _activeConvId = null;
-      _activeLesson = null;
-      _visibleCount = 1;
-      _activeBlockIndex = 0;
-      _speechProgress = -1.0;
-      _autoPlaying = false;
-      _feedbackSent = false;
-      _error = null;
+  void _onSearchSessionsChanged(String query) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () async {
+      setState(() => _loadingSearch = true);
+      try {
+        final list = await _repo.searchSessions(query);
+        if (!mounted) return;
+        setState(() {
+          _sessionResults = list;
+          _loadingSearch = false;
+        });
+      } catch (_) {
+        if (mounted) setState(() => _loadingSearch = false);
+      }
     });
   }
 
-  Future<void> _openConversation(int convId) async {
-    _autoStepTimer?.cancel();
-    await _tts.stop();
+  Future<void> _launchSessionPlayer({
+    String? sessionId,
+    String courseId = '',
+    String subjectSlug = '',
+    required String topic,
+    String question = '',
+    String subject = '',
+    String chapter = '',
+    String mode = 'session',
+    String? imageBase64,
+    String? imageMime,
+  }) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NaAiSlidePlayerScreen(
+          sessionId: sessionId,
+          courseId: courseId,
+          subjectSlug: subjectSlug,
+          topic: topic,
+          question: question,
+          subject: subject,
+          chapter: chapter,
+          mode: mode,
+          language: _language,
+          imageBase64: imageBase64,
+          imageMime: imageMime,
+        ),
+      ),
+    );
+    _refreshHistoryAndCatalog();
+  }
+
+  Future<void> _refreshHistoryAndCatalog() async {
     try {
-      final msgs = await _repo.fetchConversationMessages(convId);
-      final lastWithLesson = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
-            (m) => m?.lesson != null,
-            orElse: () => null,
-          );
+      final convs = await _repo.fetchConversations();
+      final courses = await _repo.fetchCourseCatalog();
       if (!mounted) return;
       setState(() {
-        _activeConvId = convId;
-        _activeLesson = lastWithLesson?.lesson;
-        _visibleCount = _activeLesson?.blocks.length ?? 1;
-        _activeBlockIndex = 0;
-        _speechProgress = -1.0;
-        _autoPlaying = false;
-        _feedbackSent = false;
+        _conversations = convs;
+        _courses = courses;
       });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open chat: $e')),
-        );
-      }
-    }
-  }
-
-  String _sanitizeForTts(String raw) {
-    var s = raw
-        .replaceAll('‑', '-')
-        .replaceAll('–', '-')
-        .replaceAll('×', ' into ')
-        .replaceAll('→', ' gives ')
-        .replaceAll('σ', ' sigma ')
-        .replaceAll('π', ' pi ')
-        .replaceAll('⁺', ' plus ')
-        .replaceAll('⁻', ' minus ')
-        .replaceAll('⁰', '0')
-        .replaceAll('¹', '1')
-        .replaceAll('²', '2')
-        .replaceAll('³', '3')
-        .replaceAll('⁴', '4')
-        .replaceAll('⁵', '5')
-        .replaceAll('⁶', '6')
-        .replaceAll('⁷', '7')
-        .replaceAll('⁸', '8')
-        .replaceAll('⁹', '9');
-    s = s.replaceAllMapped(RegExp(r'\(([a-dA-D1-4])\)'), (m) => 'Option ${m.group(1)!.toUpperCase()}, ');
-    s = s.replaceAllMapped(RegExp(r'\b([A-D])\)'), (m) => 'Option ${m.group(1)}, ');
-    return s.replaceAll(RegExp(r'[*_`#]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  Future<void> _speakBlock(int index) async {
-    if (!_voiceEnabled || _activeLesson == null || index < 0 || index >= _activeLesson!.blocks.length) return;
-    final blk = _activeLesson!.blocks[index];
-    // Never speak source_reference ("This lesson is grounded in...") or empty heading intro
-    if (blk.type == 'source_reference' || (blk.type == 'heading' && blk.narration.trim().isEmpty)) {
-      if (_autoPlaying && index + 1 < _activeLesson!.blocks.length) {
-        final nextIdx = index + 1;
-        setState(() {
-          if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
-          _activeBlockIndex = nextIdx;
-          _speechProgress = -1.0;
-        });
-        _speakBlock(nextIdx);
-      } else {
-        setState(() {
-          _autoPlaying = false;
-          _speechProgress = -1.0;
-        });
-      }
-      return;
-    }
-
-    final rawText = blk.narration.trim().isNotEmpty ? blk.narration.trim() : (blk.content ?? '').trim();
-    final spoken = _sanitizeForTts(rawText);
-    if (spoken.isEmpty) {
-      if (_autoPlaying && index + 1 < _activeLesson!.blocks.length) {
-        final nextIdx = index + 1;
-        setState(() {
-          if (_visibleCount <= nextIdx) _visibleCount = nextIdx + 1;
-          _activeBlockIndex = nextIdx;
-          _speechProgress = -1.0;
-        });
-        _speakBlock(nextIdx);
-      }
-      return;
-    }
-    try {
-      await _tts.stop();
-      // Give Android TTS engine 180ms to settle after stop() so it never swallows the first words
-      await Future.delayed(const Duration(milliseconds: 180));
-      if (!mounted) return;
-      await _tts.speak(spoken);
     } catch (_) {}
+  }
+
+  Future<void> _submitDoubt([String? preset]) async {
+    final q = (preset ?? _doubtCtrl.text).trim();
+    final imgFile = _selectedImage;
+    final imgMime = _selectedImageMime;
+    if (q.isEmpty && imgFile == null) return;
+
+    String? imgB64;
+    if (imgFile != null && await imgFile.exists()) {
+      final bytes = await imgFile.readAsBytes();
+      imgB64 = base64Encode(bytes);
+    }
+
+    if (preset == null) _doubtCtrl.clear();
+    setState(() {
+      _selectedImage = null;
+      _selectedImageMime = null;
+    });
+
+    await _launchSessionPlayer(
+      topic: q.isNotEmpty ? q : 'Photo Doubt Solution',
+      question: q,
+      mode: 'doubt',
+      imageBase64: imgB64,
+      imageMime: imgMime,
+    );
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -315,7 +233,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
   }
 
   Future<void> _toggleVoiceRecording() async {
-    if (_sending || _transcribing) return;
+    if (_transcribing) return;
     if (_recording) {
       try {
         final path = await _recorder.stop();
@@ -328,12 +246,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
         if (!mounted) return;
         setState(() => _transcribing = false);
         if (text.isNotEmpty) {
-          _questionCtrl.text = text;
-          await _sendQuestion(text);
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not hear clearly. Please try again.')),
-          );
+          if (_activeTab == 0) {
+            _doubtCtrl.text = text;
+            await _submitDoubt(text);
+          } else {
+            _sessionSearchCtrl.text = text;
+            _onSearchSessionsChanged(text);
+          }
         }
       } catch (e) {
         if (!mounted) return;
@@ -346,120 +265,78 @@ class _NaAiScreenState extends State<NaAiScreen> {
       return;
     }
 
+    final ok = await _recorder.hasPermission();
+    if (!ok) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone permission is required for voice questions.')),
+        );
+      }
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final filePath = '${dir.path}/na_ai_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _recorder.start(
+      const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
+      path: filePath,
+    );
+    if (mounted) setState(() => _recording = true);
+  }
+
+  Future<void> _openHistoryItem(NaAiConversationSummary summary) async {
     try {
-      final ok = await _recorder.hasPermission();
-      if (!ok) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Microphone permission is required for voice questions.')),
+      final msgs = await _repo.fetchConversationMessages(summary.id);
+      if (!mounted) return;
+      final lastWithDeck = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
+            (m) => m?.slideDeck != null && m!.slideDeck!.slides.isNotEmpty,
+            orElse: () => null,
           );
-        }
+      if (lastWithDeck != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => NaAiSlidePlayerScreen(
+              initialDeck: lastWithDeck.slideDeck,
+              conversationId: summary.id,
+              language: _language,
+            ),
+          ),
+        );
         return;
       }
-      await _tts.stop();
-      final dir = await getTemporaryDirectory();
-      final filePath = '${dir.path}/na_ai_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-      await _recorder.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
-        path: filePath,
-      );
-      if (mounted) {
-        setState(() {
-          _recording = true;
-          _error = null;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _recording = false;
-          _error = 'Could not start mic: $e';
-        });
-      }
-    }
-  }
 
-  Future<void> _sendQuestion([String? preset]) async {
-    final q = (preset ?? _questionCtrl.text).trim();
-    final imgFile = _selectedImage;
-    final imgMime = _selectedImageMime;
-    if ((q.isEmpty && imgFile == null) || _sending) return;
-
-    _autoStepTimer?.cancel();
-    await _tts.stop();
-    setState(() {
-      _sending = true;
-      _error = null;
-      _autoPlaying = false;
-      _speechProgress = -1.0;
-      if (preset == null) _questionCtrl.clear();
-      _selectedImage = null;
-      _selectedImageMime = null;
-    });
-
-    try {
-      String? imgB64;
-      if (imgFile != null && await imgFile.exists()) {
-        final bytes = await imgFile.readAsBytes();
-        imgB64 = base64Encode(bytes);
-      }
-
-      final res = await _repo.sendChat(
-        question: q,
-        mode: _mode,
-        conversationId: _activeConvId,
-        imageBase64: imgB64,
-        imageMime: imgMime,
-      );
-
-      final convs = await _repo.fetchConversations();
-      if (!mounted) return;
-      setState(() {
-        _activeConvId = res.conversationId;
-        _activeLesson = res.lesson;
-        _visibleCount = res.lesson.blocks.length >= 2 ? 2 : 1;
-        _activeBlockIndex = res.lesson.blocks.length >= 2 ? 1 : 0;
-        _conversations = convs;
-        _sending = false;
-        _feedbackSent = false;
-      });
-      _startAutoStepReveal();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _error = e.toString().replaceFirst('Exception: ', '');
-      });
-    }
-  }
-
-  void _startAutoStepReveal() {
-    _autoStepTimer?.cancel();
-    if (_activeLesson == null || _activeLesson!.blocks.isEmpty) return;
-    setState(() => _autoPlaying = true);
-    if (_voiceEnabled) {
-      _speakBlock(_activeBlockIndex);
-      return;
-    }
-    if (_activeLesson!.blocks.length <= 1) {
-      setState(() => _autoPlaying = false);
-      return;
-    }
-    _autoStepTimer = Timer.periodic(const Duration(seconds: 3), (t) {
-      if (!mounted || _activeLesson == null) {
-        t.cancel();
-        return;
-      }
-      if (_visibleCount < _activeLesson!.blocks.length) {
-        setState(() {
-          _visibleCount++;
-          _activeBlockIndex = _visibleCount - 1;
-        });
+      // Legacy whiteboard lesson fallback
+      final lastWithLesson = msgs.reversed.cast<NaAiConversationMessage?>().firstWhere(
+            (m) => m?.lesson != null,
+            orElse: () => null,
+          );
+      if (lastWithLesson?.lesson != null) {
+        showDialog(
+          context: context,
+          builder: (ctx) => Dialog.fullscreen(
+            child: Scaffold(
+              appBar: AppBar(title: Text(summary.title)),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: NaAiWhiteboard(
+                  lesson: lastWithLesson!.lesson!,
+                  visibleCount: lastWithLesson.lesson!.blocks.length,
+                  activeBlockIndex: 0,
+                  onSelectBlock: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
       } else {
-        t.cancel();
-        setState(() => _autoPlaying = false);
+        await _launchSessionPlayer(topic: summary.title, mode: summary.mode);
       }
-    });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open session: $e')),
+        );
+      }
+    }
   }
 
   void _showHistorySheet() {
@@ -475,34 +352,20 @@ class _NaAiScreenState extends State<NaAiScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'NA AI Chat History',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                    ),
-                    TextButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _startNewChat();
-                      },
-                      icon: const Icon(Icons.add),
-                      label: const Text('New Chat'),
-                    ),
-                  ],
+                const Text(
+                  'Recent AI Sessions & Doubts',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
                 const Divider(),
                 Expanded(
                   child: _conversations.isEmpty
-                      ? const Center(child: Text('No conversations yet.'))
+                      ? const Center(child: Text('No saved AI sessions yet.'))
                       : ListView.builder(
                           controller: sc,
                           itemCount: _conversations.length,
                           itemBuilder: (_, i) {
                             final c = _conversations[i];
                             return ListTile(
-                              selected: c.id == _activeConvId,
                               leading: const Icon(Icons.auto_awesome, color: Color(0xFFFF5A00)),
                               title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                               subtitle: Text(c.mode.toUpperCase()),
@@ -510,16 +373,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 icon: const Icon(Icons.delete_outline, color: Colors.red),
                                 onPressed: () async {
                                   await _repo.deleteConversation(c.id);
-                                  setState(() {
-                                    _conversations.removeWhere((x) => x.id == c.id);
-                                    if (_activeConvId == c.id) _startNewChat();
-                                  });
+                                  setState(() => _conversations.removeWhere((x) => x.id == c.id));
                                   if (ctx.mounted) Navigator.pop(ctx);
                                 },
                               ),
                               onTap: () {
                                 Navigator.pop(ctx);
-                                _openConversation(c.id);
+                                _openHistoryItem(c);
                               },
                             );
                           },
@@ -535,419 +395,734 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          children: [
-            Icon(Icons.psychology_alt_rounded, color: Color(0xFFFF5A00)),
-            SizedBox(width: 8),
-            Text('NA AI Tutor', style: TextStyle(fontWeight: FontWeight.w800)),
-          ],
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFFFEFE2),
+              Color(0xFFFFFBF8),
+              Color(0xFFFDF8FF),
+            ],
+          ),
         ),
-        actions: [
-          IconButton(
-            tooltip: _voiceEnabled ? 'Mute Indian English Voice' : 'Enable Indian English Voice',
-            icon: Icon(_voiceEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-            onPressed: () {
-              setState(() => _voiceEnabled = !_voiceEnabled);
-              if (!_voiceEnabled) {
-                _tts.stop();
-              } else if (_activeLesson != null) {
-                _speakBlock(_activeBlockIndex);
-              }
-            },
-          ),
-          IconButton(
-            tooltip: 'Chat History',
-            icon: const Icon(Icons.history_rounded),
-            onPressed: _showHistorySheet,
-          ),
-          IconButton(
-            tooltip: 'New Lesson',
-            icon: const Icon(Icons.add_comment_outlined),
-            onPressed: _startNewChat,
-          ),
-        ],
-      ),
-      body: _loadingInit
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                // Compact Mode Selector Bar (ChatGPT-style direct asking across all subjects)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF171A22) : const Color(0xFFF8FAFC),
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Top Action Bar (History Menu + Back + Language Toggle)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'History',
+                      icon: const Icon(Icons.menu_rounded, color: Color(0xFF1F2937)),
+                      onPressed: _showHistorySheet,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      for (final m in [('learn', 'Learn'), ('doubt', 'Doubt'), ('revision', 'Revision')])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(m.$2, style: const TextStyle(fontSize: 12)),
-                            selected: _mode == m.$1,
-                            selectedColor: const Color(0xFFFF5A00).withValues(alpha: 0.2),
-                            onSelected: (_) => setState(() => _mode = m.$1),
-                          ),
-                        ),
-                      const Spacer(),
-                      FilterChip(
-                        label: const Text('Citations', style: TextStyle(fontSize: 11.5)),
-                        selected: _showCitations,
-                        onSelected: (v) => setState(() => _showCitations = v),
+                    if (Navigator.of(context).canPop())
+                      IconButton(
+                        tooltip: 'Back to App',
+                        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: Color(0xFF1F2937)),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    ],
-                  ),
-                ),
-
-                if (_error != null)
-                  Container(
-                    width: double.infinity,
-                    color: Colors.red.withValues(alpha: 0.12),
-                    padding: const EdgeInsets.all(10),
-                    child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
-                  ),
-
-                // Main Whiteboard Area
-                Expanded(
-                  child: SingleChildScrollView(
-                    controller: _scrollCtrl,
-                    padding: const EdgeInsets.all(14),
-                    child: _activeLesson == null
-                        ? _buildWelcomeState()
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Step Controls Bar
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                margin: const EdgeInsets.only(bottom: 10),
-                                decoration: BoxDecoration(
-                                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFFFF7ED),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.35)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        _autoPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-                                        color: const Color(0xFFFF5A00),
-                                      ),
-                                      onPressed: () {
-                                        if (_autoPlaying) {
-                                          _autoStepTimer?.cancel();
-                                          _tts.stop();
-                                          setState(() => _autoPlaying = false);
-                                        } else {
-                                          if (_activeBlockIndex >= _activeLesson!.blocks.length - 1) {
-                                            setState(() {
-                                              _activeBlockIndex = 0;
-                                              _visibleCount = 1;
-                                            });
-                                          }
-                                          _startAutoStepReveal();
-                                        }
-                                      },
-                                    ),
-                                    Text(
-                                      'Step $_visibleCount / ${_activeLesson!.blocks.length}',
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                                    ),
-                                    const Spacer(),
-                                    if (_visibleCount < _activeLesson!.blocks.length)
-                                      TextButton(
-                                        onPressed: () => setState(() {
-                                          _visibleCount++;
-                                          _activeBlockIndex = _visibleCount - 1;
-                                        }),
-                                        child: const Text('Next Step'),
-                                      ),
-                                    if (_visibleCount < _activeLesson!.blocks.length)
-                                      TextButton(
-                                        onPressed: () {
-                                          _autoStepTimer?.cancel();
-                                          setState(() {
-                                            _visibleCount = _activeLesson!.blocks.length;
-                                            _autoPlaying = false;
-                                          });
-                                        },
-                                        child: const Text('Show All'),
-                                      ),
-                                  ],
-                                ),
-                              ),
-
-                              NaAiWhiteboard(
-                                lesson: _activeLesson!,
-                                visibleCount: _visibleCount,
-                                activeBlockIndex: _activeBlockIndex,
-                                speechProgress: _speechProgress,
-                                showCitations: _showCitations,
-                                onOpenCommunity: () => context.go('/community'),
-                                onSelectBlock: (idx) {
-                                  setState(() {
-                                    _activeBlockIndex = idx;
-                                    _speechProgress = -1.0;
-                                  });
-                                  if (_voiceEnabled) _speakBlock(idx);
-                                },
-                              ),
-
-                              const SizedBox(height: 12),
-                              // Feedback Bar
-                              if (!_feedbackSent)
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Text('Rate this lesson: ', style: TextStyle(fontSize: 12.5)),
-                                    for (int r = 1; r <= 5; r++)
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const Icon(Icons.star_border_rounded, color: Colors.amber, size: 22),
-                                        onPressed: () async {
-                                          final messenger = ScaffoldMessenger.of(context);
-                                          await _repo.submitFeedback(rating: r);
-                                          if (!mounted) return;
-                                          setState(() => _feedbackSent = true);
-                                          messenger.showSnackBar(
-                                            const SnackBar(content: Text('Thanks for your feedback!')),
-                                          );
-                                        },
-                                      ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                  ),
-                ),
-
-                // Question Input Bar (Text + Camera/Gallery Image + Voice Mic)
-                SafeArea(
-                  top: false,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF171A22) : Colors.white,
-                      border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_recording || _transcribing)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: (_recording ? Colors.red : const Color(0xFFFF5A00)).withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: _recording ? Colors.red : const Color(0xFFFF5A00)),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _recording ? Icons.graphic_eq_rounded : Icons.hourglass_top_rounded,
-                                  color: _recording ? Colors.red : const Color(0xFFFF5A00),
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _recording
-                                        ? 'Listening... Tap Mic again to stop & ask'
-                                        : 'Transcribing your voice question...',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: _recording ? Colors.red : const Color(0xFFFF5A00),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (_selectedImage != null)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.45)),
-                            ),
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.file(
-                                    _selectedImage!,
-                                    width: 48,
-                                    height: 48,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                const Expanded(
-                                  child: Text(
-                                    'Question photo attached — tap Send to solve',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 20),
-                                  onPressed: () => setState(() {
-                                    _selectedImage = null;
-                                    _selectedImageMime = null;
-                                  }),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Row(
+                    const Spacer(),
+                    // Hinglish / English Voice Toggle Pill
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        setState(() {
+                          _language = _language == 'hinglish' ? 'english' : 'hinglish';
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFFDBA74)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              tooltip: 'Upload or Capture Question Image',
-                              onPressed: _sending ? null : _showImagePickerSheet,
-                              icon: const Icon(Icons.add_photo_alternate_rounded, color: Color(0xFFFF5A00)),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: _questionCtrl,
-                                minLines: 1,
-                                maxLines: 3,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) => _sendQuestion(),
-                                decoration: InputDecoration(
-                                  hintText: 'Ask by text, photo, or mic...',
-                                  filled: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(24),
-                                    borderSide: BorderSide.none,
-                                  ),
-                                ),
+                            const Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
+                            const SizedBox(width: 6),
+                            Text(
+                              _language == 'hinglish' ? 'Hinglish Voice' : 'English Voice',
+                              style: const TextStyle(
+                                color: Color(0xFFD97706),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              tooltip: _recording ? 'Stop & Send Voice' : 'Ask with Voice',
-                              onPressed: (_sending || _transcribing) ? null : _toggleVoiceRecording,
-                              icon: Icon(
-                                _recording ? Icons.stop_circle_rounded : Icons.mic_rounded,
-                                color: _recording ? Colors.red : const Color(0xFFFF5A00),
-                                size: 26,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            FilledButton(
-                              onPressed: _sending ? null : () => _sendQuestion(),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFFF5A00),
-                                minimumSize: const Size(46, 46),
-                                shape: const CircleBorder(),
-                                padding: EdgeInsets.zero,
-                              ),
-                              child: _sending
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                    )
-                                  : const Icon(Icons.send_rounded, color: Colors.white),
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Jeet-AI Style Brand Logo + Prompt Heading
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 16),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ShaderMask(
+                          shaderCallback: (bounds) => const LinearGradient(
+                            colors: [Color(0xFFFF8A00), Color(0xFFFF5A00)],
+                          ).createShader(bounds),
+                          child: const Text(
+                            'NA',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 34,
+                              fontWeight: FontWeight.w900,
+                              fontStyle: FontStyle.italic,
+                              letterSpacing: -1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF9333EA), Color(0xFFEC4899)],
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'AI',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'What do you want to learn today?',
+                      style: TextStyle(
+                        color: Color(0xFF1F2937),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // 3 Segment Tabs: AI Doubt | AI Session | AI Course
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFF3E8DF)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      _buildTab(0, 'AI Doubt'),
+                      _buildTab(1, 'AI Session'),
+                      _buildTab(2, 'AI Course'),
+                    ],
                   ),
                 ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildWelcomeState() {
-    const samples = [
-      'Which of the following organisms do not reproduce? (a) Mules (b) Worker bees (c) Infertile human couples (d) All of these',
-      'What is IUPAC nomenclature of organic compounds?',
-      'Explain Binomial Nomenclature with rules and Mangifera indica example',
-      'What is Taxonomic Hierarchy? Show all 7 categories',
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-            ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.5)),
-          ),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.auto_awesome, color: Color(0xFFFF5A00)),
-                  SizedBox(width: 8),
-                  Text(
-                    'NA NEET Tutor',
-                    style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                ],
               ),
-              SizedBox(height: 8),
-              Text(
-                'Ask any Biology, Chemistry, or Physics question directly like ChatGPT. NA AI answers from NCERT & Academy notes with Indian English voice narration and whiteboard citations.',
-                style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
+
+              const SizedBox(height: 14),
+
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                ),
+
+              // Active Tab Content
+              Expanded(
+                child: _loadingCatalog
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF5A00)))
+                    : IndexedStack(
+                        index: _activeTab,
+                        children: [
+                          _buildAiDoubtTab(),
+                          _buildAiSessionTab(),
+                          _buildAiCourseTab(),
+                        ],
+                      ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        const Text(
-          'Try asking:',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      ),
+    );
+  }
+
+  Widget _buildTab(int index, String label) {
+    final selected = _activeTab == index;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => setState(() => _activeTab = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFFFF1E6) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? const Color(0xFFFF5A00) : const Color(0xFF6B7280),
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-        ...samples.map(
-          (q) => Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: InkWell(
-              onTap: () => _sendQuestion(q),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFF5A00).withValues(alpha: 0.35)),
+      ),
+    );
+  }
+
+  // ==================== TAB 1: AI DOUBT ====================
+  Widget _buildAiDoubtTab() {
+    const quickDoubts = [
+      'Two trains moving in opposite directions at 54 km/h and 36 km/h cross each other. Find relative speed.',
+      'Why does C4 pathway prevent photorespiration in tropical plants?',
+      'Which of the following organisms do not reproduce? (a) Mules (b) Worker bees (c) Infertile human couples (d) All of these',
+      'Explain SN1 vs SN2 reaction mechanism with stereochemistry.',
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFF3E8DF)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
                 ),
-                child: Row(
+              ],
+            ),
+            child: Column(
+              children: [
+                if (_recording || _transcribing)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: (_recording ? Colors.red : const Color(0xFFFF5A00)).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _recording ? Icons.graphic_eq_rounded : Icons.hourglass_top_rounded,
+                          color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _recording
+                                ? 'Listening... Tap Mic again to ask'
+                                : 'Transcribing your voice...',
+                            style: TextStyle(
+                              color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_selectedImage != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF7ED),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFDBA74)),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(_selectedImage!, width: 48, height: 48, fit: BoxFit.cover),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Question photo attached',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF9A3412)),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(() {
+                            _selectedImage = null;
+                            _selectedImageMime = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                TextField(
+                  controller: _doubtCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
+                  decoration: const InputDecoration(
+                    hintText: 'Ask any Physics, Chemistry or Biology doubt...\n(Type, upload question photo, or speak)',
+                    hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
+                    border: InputBorder.none,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
                   children: [
-                    const Icon(Icons.bolt_rounded, color: Color(0xFFFF5A00), size: 18),
+                    OutlinedButton.icon(
+                      onPressed: _showImagePickerSheet,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFF5A00),
+                        side: const BorderSide(color: Color(0xFFFDBA74)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                      label: const Text('Photo', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(q, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.grey),
+                    OutlinedButton.icon(
+                      onPressed: _toggleVoiceRecording,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _recording ? Colors.red : const Color(0xFFFF5A00),
+                        side: BorderSide(color: _recording ? Colors.red : const Color(0xFFFDBA74)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 18),
+                      label: Text(_recording ? 'Stop' : 'Speak', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: () => _submitDoubt(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF5A00),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: const Text('Solve Live', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Try asking a live doubt:',
+            style: TextStyle(color: Color(0xFF374151), fontSize: 13.5, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          for (final q in quickDoubts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _submitDoubt(q),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFF3E8DF)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.bolt_rounded, color: Color(0xFFFF5A00), size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          q,
+                          style: const TextStyle(color: Color(0xFF1F2937), fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: Color(0xFF9CA3AF)),
+                    ],
+                  ),
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  // ==================== TAB 2: AI SESSION (Matches Jeet AI Video!) ====================
+  Widget _buildAiSessionTab() {
+    final query = _sessionSearchCtrl.text.trim();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFF3E8DF)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _sessionSearchCtrl,
+                    onChanged: _onSearchSessionsChanged,
+                    onSubmitted: (val) {
+                      if (val.trim().isNotEmpty) {
+                        _launchSessionPlayer(topic: val.trim(), mode: 'session');
+                      }
+                    },
+                    style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
+                    decoration: const InputDecoration(
+                      hintText: 'Search topic (e.g. Relative motion)',
+                      hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(
+                    _recording ? Icons.stop_circle_rounded : Icons.mic_none_rounded,
+                    color: _recording ? Colors.red : const Color(0xFF6B7280),
+                    size: 20,
+                  ),
+                  onPressed: _toggleVoiceRecording,
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () {
+                    if (query.isNotEmpty) {
+                      _launchSessionPlayer(topic: query, mode: 'session');
+                    }
+                  },
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: query.isNotEmpty ? const Color(0xFFFF5A00) : const Color(0xFFE5E7EB),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 17),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFF3E8DF)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: _loadingSearch
+                ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF5A00)))
+                : ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    children: [
+                      if (query.isNotEmpty)
+                        ListTile(
+                          leading: const CircleAvatar(
+                            radius: 16,
+                            backgroundColor: Color(0xFFFFF1E6),
+                            child: Icon(Icons.auto_awesome, size: 16, color: Color(0xFFFF5A00)),
+                          ),
+                          title: Text(
+                            'Teach "$query" as AI Session',
+                            style: const TextStyle(
+                              color: Color(0xFFFF5A00),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          subtitle: const Text('Custom interactive whiteboard lesson', style: TextStyle(fontSize: 11.5)),
+                          trailing: const Icon(Icons.play_arrow_rounded, color: Color(0xFFFF5A00)),
+                          onTap: () => _launchSessionPlayer(topic: query, mode: 'session'),
+                        ),
+                      for (final s in _sessionResults)
+                        InkWell(
+                          onTap: () => _launchSessionPlayer(
+                            sessionId: s.id,
+                            courseId: s.courseId,
+                            subjectSlug: s.subjectSlug,
+                            topic: s.title,
+                            subject: s.subject,
+                            chapter: s.chapter,
+                            mode: 'session',
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        s.title,
+                                        style: const TextStyle(
+                                          color: Color(0xFF111827),
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        s.subject,
+                                        style: const TextStyle(
+                                          color: Color(0xFF6B7280),
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF1E6),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFFED7AA)),
+                                  ),
+                                  child: Text(
+                                    s.tag,
+                                    style: const TextStyle(
+                                      color: Color(0xFF9A3412),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
         ),
       ],
     );
   }
-}
 
+  // ==================== TAB 3: AI COURSE (Matches Jeet AI Video!) ====================
+  Widget _buildAiCourseTab() {
+    final q = _courseSearchCtrl.text.trim().toLowerCase();
+    final filtered = _courses.where((c) {
+      if (q.isEmpty) return true;
+      return c.title.toLowerCase().contains(q) || c.subtitle.toLowerCase().contains(q);
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFF3E8DF)),
+          ),
+          child: TextField(
+            controller: _courseSearchCtrl,
+            onChanged: (_) => setState(() {}),
+            style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
+            decoration: const InputDecoration(
+              hintText: 'Search NEET XI, NEET XII, Crash Course...',
+              hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
+              border: InputBorder.none,
+            ),
+          ),
+        ),
+        for (final course in filtered)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFFFFFFF), Color(0xFFF5F8FF), Color(0xFFFFF5EE)],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            course.title,
+                            style: const TextStyle(
+                              color: Color(0xFF111827),
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${course.totalSessions} AI Sessions • ${course.practicePapers} Practice Papers • ${course.testsCount} Tests',
+                            style: const TextStyle(color: Color(0xFF4B5563), fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          course.durationLabel,
+                          style: const TextStyle(
+                            color: Color(0xFF2563EB),
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Text(
+                          'Course Duration',
+                          style: TextStyle(color: Color(0xFF6B7280), fontSize: 10.5),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                for (final subj in course.subjects)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          subj.name,
+                          style: const TextStyle(
+                            color: Color(0xFF111827),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '${subj.totalSessions} AI Sessions • ${subj.practicePapers} Practice Papers • ${subj.testsCount} Tests',
+                          style: const TextStyle(color: Color(0xFF6B7280), fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => NaAiCourseDetailScreen(
+                            course: course,
+                            language: _language,
+                            onRefreshCatalog: _refreshHistoryAndCatalog,
+                          ),
+                        ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFFD97706),
+                      side: const BorderSide(color: Color(0xFFFED7AA)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(
+                      course.completedSessions > 0 ? 'Continue Learning' : 'Start Learning Free',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

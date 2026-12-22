@@ -96,7 +96,7 @@ class AppDrawer extends ConsumerWidget {
                     ),
                     _DrawerTile(
                       title: 'NA AI Tutor',
-                      subtitle: 'Grounded Whiteboard & NCERT AI',
+                      subtitle: 'AI Sessions, Courses & Live Doubts',
                       trailing: const Icon(
                         Icons.psychology_alt_rounded,
                         color: Color(0xFFFF5A00),

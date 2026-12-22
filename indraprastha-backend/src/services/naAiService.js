@@ -2206,21 +2206,46 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
 
 async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voice.m4a' }) {
   if (!buffer || buffer.length === 0) throw new Error('Audio buffer is empty');
-  if (!GROQ_API_KEY) {
-    throw new Error('GROQ_API_KEY is required for voice transcription');
+
+  if (GROQ_API_KEY) {
+    const form = new FormData();
+    const blob = new Blob([buffer], { type: mimeType });
+    form.append('file', blob, filename);
+    form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
+    form.append('language', 'en');
+    form.append('prompt', 'NEET Biology, Chemistry, Physics, NCERT, IUPAC nomenclature, organic chemistry, cell biology');
+
+    const resp = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+      },
+      body: form,
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      return String(data.text || '').trim();
+    }
+    const errTxt = await resp.text();
+    console.warn('[NAAI_GROQ_WHISPER_WARN]', resp.status, errTxt.slice(0, 160));
+  }
+
+  const openAiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
+  if (!openAiKey) {
+    throw new Error('Voice transcription API key is not configured');
   }
 
   const form = new FormData();
   const blob = new Blob([buffer], { type: mimeType });
   form.append('file', blob, filename);
-  form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
-  form.append('language', 'en');
-  form.append('prompt', 'NEET Biology, Chemistry, Physics, NCERT, IUPAC nomenclature, organic chemistry, cell biology');
+  form.append('model', 'whisper-1');
+  form.append('prompt', 'NEET Physics, Chemistry, Biology, Hinglish, NCERT');
 
-  const resp = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+  const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${GROQ_API_KEY}`,
+      Authorization: `Bearer ${openAiKey}`,
     },
     body: form,
   });
