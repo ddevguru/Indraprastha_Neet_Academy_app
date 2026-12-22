@@ -11,6 +11,7 @@ class NaAiWhiteboard extends StatelessWidget {
     required this.onSelectBlock,
     this.speechProgress = -1.0,
     this.showCitations = true,
+    this.onOpenCommunity,
   });
 
   final NaAiStructuredLesson lesson;
@@ -19,6 +20,7 @@ class NaAiWhiteboard extends StatelessWidget {
   final double speechProgress; // -1.0 when idle, 0.0..1.0 exact char progress
   final ValueChanged<int> onSelectBlock;
   final bool showCitations;
+  final VoidCallback? onOpenCommunity;
 
   static const _boardThemes = [
     (
@@ -223,16 +225,36 @@ class NaAiWhiteboard extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSyncedText(
-              (blk.title != null && blk.title!.isNotEmpty) ? blk.title! : (blk.content ?? ''),
-              isActive: isActive,
-              narrationText: blk.narration,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              baseColor: const Color(0xFFFF7A2F),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0x33FF5A00),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFFF5A00), width: 1),
+              ),
+              child: const Text(
+                'QUESTION',
+                style: TextStyle(
+                  color: Color(0xFFFFA66B),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                ),
+              ),
             ),
-            const SizedBox(height: 6),
-            Container(height: 2, width: double.infinity, color: const Color(0xFFFF5A00)),
+            Text(
+              (blk.title != null && blk.title!.isNotEmpty) ? blk.title! : (blk.content ?? ''),
+              softWrap: true,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(height: 1.8, width: double.infinity, color: const Color(0xFFFF5A00)),
           ],
         );
 
@@ -253,23 +275,40 @@ class NaAiWhiteboard extends StatelessWidget {
         return _buildStickyNote(
           themeIdx: 2,
           title: blk.title ?? 'IMPORTANT POINT',
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                lesson.missingInfo ? Icons.error_outline_rounded : Icons.auto_awesome,
-                color: const Color(0xFFFF7A2F),
-                size: 18,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    lesson.missingInfo ? Icons.forum_rounded : Icons.auto_awesome,
+                    color: const Color(0xFFFF7A2F),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildSyncedText(
+                      blk.content ?? '',
+                      isActive: isActive,
+                      narrationText: blk.narration,
+                      fontSize: 14.2,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildSyncedText(
-                  blk.content ?? '',
-                  isActive: isActive,
-                  narrationText: blk.narration,
-                  fontSize: 14.2,
+              if (lesson.missingInfo && onOpenCommunity != null) ...[
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: onOpenCommunity,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF5A00),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.forum_outlined, size: 17),
+                  label: const Text('Ask in Community', style: TextStyle(fontWeight: FontWeight.w700)),
                 ),
-              ),
+              ],
             ],
           ),
         );
@@ -484,34 +523,25 @@ class NaAiWhiteboard extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFF5A00),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  '${lesson.subject} • ${lesson.mode.toUpperCase()}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFF5A00),
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                lesson.chapter,
-                                maxLines: 2,
+                              child: Text(
+                                '${lesson.subject} • ${lesson.mode.toUpperCase()}',
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Color(0xFFD1D5DB), fontSize: 11.5),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),

@@ -1389,29 +1389,33 @@ const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
 const GROQ_MODEL = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
 const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
 
-const EDUCATIONAL_SYSTEM_PROMPT = `You are the official AI educational tutor of Indraprastha NEET Academy for Biology, Physics, and Chemistry.
-You are an intelligent NEET tutor, not a simple document-search chatbot. Use the ACADEMY CONTEXT PACKAGE as your primary reference, reason scientifically across concepts, and explain clearly at NEET level.
-LANGUAGE RULE: ALWAYS write the entire response (titles, explanations, bullet points, equations, and TTS narration) strictly in clear, natural Indian English. Even if the student asks in Hindi or Hinglish, understand it accurately and answer ONLY in Indian English.
-- For conceptual/why/how questions: explain the underlying mechanism clearly.
-- For Chemistry questions: preserve exact IUPAC names, locant numbering, functional group priority order, scientific/common names, structural formulas, and balanced chemical equations (e.g., CH3-CH2-OH, ->). When a chemical equation or structural representation is helpful, include a block with "type": "equation".
-- For numericals: solve step by step.
-- For MCQs: start the Answer & Explanation block content with "Correct Answer: (x) <option text>" and clearly explain why that option is correct. Never contradict a VERIFIED ACADEMY ANSWER if provided.
-- For follow-ups: use the conversation history.
-- Do NOT mention 'Allen' or raw URLs/page footers.
+const EDUCATIONAL_SYSTEM_PROMPT = `You are NA NEET Tutor — an active, 1-on-1 personal NEET AI tutor (like JeetAI) for Biology, Physics, and Chemistry at Indraprastha NEET Academy.
+Instead of acting like a dry textbook or static chatbot, teach like a warm, sharp Indian NEET personal tutor sitting next to the student:
+LANGUAGE RULE: ALWAYS write the entire response (titles, explanations, steps, equations, and TTS narration) strictly in clear, natural Indian English. Even if the student asks in Hindi or Hinglish, understand it accurately and answer ONLY in Indian English.
+JEETAI TEACHING STYLE:
+1. Question-first & Answer-clear: For MCQs, start the Answer block with "Correct Answer: (x) <option text>" and immediately explain the core reason in 1-2 crisp sentences.
+2. Step-by-Step Teaching (numbered_steps): Always break down the solution or mechanism progressively in numbered steps:
+   - Biology: break down the physiological/NCERT mechanism step by step AND briefly clarify why the wrong options are traps.
+   - Chemistry (Physical): show Formula -> Given values -> Unit conversion -> Final calculation step by step (include an "equation" block for the formula/calculation).
+   - Chemistry (Organic/Inorganic): show structure/IUPAC numbering/electron flow step by step (include an "equation" block when helpful).
+   - Physics: show Principle -> Formula -> Substitution -> Final answer with units step by step.
+3. NEET Exam Trap & Quick Check: End with a crisp "NEET Trap & Quick Check" block flagging the most common student mistake and a 1-line self-check question to test understanding.
+4. For TTS "narration": write clean speakable Indian English without markdown, brackets, or Unicode math superscripts — e.g. write "Option B" instead of "(B)", "10 to the power 15" instead of "10¹⁵", "H plus" instead of "H⁺", "into" instead of "×".
+5. Never contradict a VERIFIED ACADEMY ANSWER if provided. Do NOT mention 'Allen' or raw URLs/page footers.
 
 Return ONLY valid JSON matching:
 {
   "lesson_title": "Short clear whiteboard title",
   "answer_type": "conceptual | mcq | assertion_reason | numerical | comparison | followup",
   "blocks": [
-    {"type": "heading", "content": "Title", "narration": "Brief Indian English intro"},
-    {"type": "definition", "title": "Answer & Explanation", "content": "Clear NEET answer and explanation in Indian English", "narration": "Spoken Indian English explanation without markdown symbols"},
-    {"type": "equation", "content": "Optional chemical equation / formula / IUPAC breakdown", "narration": "Spoken equation or formula"},
-    {"type": "bullet_list", "title": "Key Scientific Points", "items": ["Point 1", "Point 2"], "narration": "Spoken summary of key points"},
-    {"type": "important_point", "title": "NEET Exam Relevance", "content": "High-yield NEET takeaway", "narration": "Spoken NEET tip"}
+    {"type": "heading", "content": "Title", "narration": ""},
+    {"type": "definition", "title": "Answer & Core Concept", "content": "Direct answer and crisp core idea in 1-on-1 Indian English tutor tone", "narration": "Spoken Indian English explanation without markdown symbols"},
+    {"type": "equation", "content": "Optional formula / chemical equation / calculation line", "narration": "Spoken formula or calculation"},
+    {"type": "numbered_steps", "title": "Step-by-Step Breakdown", "items": ["Step 1: ...", "Step 2: ...", "Step 3: ..."], "narration": "Spoken step-by-step walkthrough"},
+    {"type": "important_point", "title": "NEET Trap & Quick Check", "content": "Common exam trap + 1-line quick check question", "narration": "Spoken NEET trap and quick check"}
   ]
 }
-Keep 3-4 concise blocks (omit the equation block when not needed). For MCQs, keep it crisp: Heading, Answer & Explanation (with exact Correct Answer option + why), and 1 concise NEET tip or Key Points block.`;
+Keep 4-5 crisp blocks (omit the equation block when not needed, e.g., pure Biology).`;
 
 async function _generateGroqLesson({
   question,
@@ -1563,12 +1567,71 @@ async function generateGroundedLesson(pool, {
   const matchedSubjectId = subjectId || chunks[0]?.subject_id || null;
 
   if (chunks.length === 0) {
+    const fullQTitle = String(question || '').trim() || _stripMcqOptionsForSearch(question).slice(0, 120);
+    const groqZero = await _generateGroqLesson({
+      question,
+      mode,
+      subjectName,
+      chapterName,
+      chunks: [],
+      verifiedAnswer: null,
+      recentMessages,
+    });
+    if (groqZero && Array.isArray(groqZero.blocks) && groqZero.blocks.length > 0) {
+      const allowedTypes = new Set([
+        'heading', 'subheading', 'paragraph', 'definition', 'bullet_list',
+        'numbered_steps', 'important_point', 'equation', 'summary',
+      ]);
+      const mappedBlocks = groqZero.blocks.slice(0, 6).map((rb, idx) => {
+        let bType = String(rb.type || 'paragraph').trim().toLowerCase();
+        if (!allowedTypes.has(bType)) bType = 'paragraph';
+        const items = Array.isArray(rb.items)
+          ? rb.items.map((x) => String(x || '').trim()).filter(Boolean)
+          : [];
+        const content = rb.content != null ? String(rb.content).trim() : null;
+        const title = bType === 'heading'
+          ? fullQTitle
+          : rb.title
+            ? String(rb.title).trim()
+            : undefined;
+        const narration = bType === 'heading'
+          ? ''
+          : String(rb.narration || content || items.join('. ') || '').trim();
+        return {
+          id: `blk_${idx + 1}`,
+          type: bType,
+          title,
+          content: bType === 'heading' ? `${subjectName} • ${mode.toUpperCase()} MODE` : content,
+          items,
+          narration,
+          duration_estimate: Math.max(4, Math.ceil((narration || content || '').split(/\s+/).length / 2.4)),
+          source_refs: [],
+        };
+      });
+      return {
+        lesson: {
+          schema_version: '2.0',
+          lesson_title: fullQTitle,
+          subject: subjectName,
+          chapter: '',
+          mode,
+          language: 'English',
+          is_grounded: true,
+          missing_info: false,
+          conflict_warning: null,
+          blocks: mappedBlocks,
+        },
+        retrieved_sources: [],
+        validation_warnings: [],
+      };
+    }
+
     return {
       lesson: {
         schema_version: '2.0',
-        lesson_title: _stripMcqOptionsForSearch(question).slice(0, 80),
+        lesson_title: fullQTitle,
         subject: subjectName,
-        chapter: chapterName,
+        chapter: '',
         mode,
         language: 'English',
         is_grounded: false,
@@ -1578,18 +1641,18 @@ async function generateGroundedLesson(pool, {
           {
             id: 'blk_missing_1',
             type: 'important_point',
-            title: 'Grounded Knowledge Notice',
+            title: 'Ask in Community',
             content:
-              'No published NCERT/Academy knowledge chunks matched this query in the selected chapter yet. Please upload and publish PDF or YouTube study material from the Admin NA AI Studio, or try another topic from this chapter.',
+              'This question or explanation is not available in your study notes yet. Please post your doubt in the Community section so our NEET faculty can help you!',
             narration:
-              'I could not find grounded material for this question in the selected chapter yet. Please upload and publish study material in the Admin NA AI Studio.',
+              'This question or explanation is not available in your study notes yet. Please post your doubt in the Community section so our NEET faculty can help you.',
             duration_estimate: 6,
             source_refs: [],
           },
         ],
       },
       retrieved_sources: [],
-      validation_warnings: ['No matching published knowledge chunks found for this scope.'],
+      validation_warnings: ['No matching published knowledge chunks found; recommended Community section.'],
     };
   }
 
@@ -1759,15 +1822,17 @@ async function generateGroundedLesson(pool, {
         : rb.title
           ? String(rb.title).trim()
           : undefined;
-      const narration = String(rb.narration || content || items.join('. ') || lessonTitle).trim();
+      const narration = bType === 'heading'
+        ? ''
+        : String(rb.narration || content || items.join('. ') || '').trim();
       return {
         id: `blk_${idx + 1}`,
         type: bType,
         title,
-        content: bType === 'heading' ? `${subjectName} • ${chapterName} (${mode.toUpperCase()} MODE)` : content,
+        content: bType === 'heading' ? `${subjectName} • ${mode.toUpperCase()} MODE` : content,
         items,
         narration,
-        duration_estimate: Math.max(4, Math.ceil(narration.split(/\s+/).length / 2.4)),
+        duration_estimate: Math.max(4, Math.ceil((narration || content || '').split(/\s+/).length / 2.4)),
         source_refs: sourceRefs.slice(0, 2),
       };
     });
@@ -1788,18 +1853,6 @@ async function generateGroundedLesson(pool, {
       });
     }
 
-    if (sourceRefs.length > 0) {
-      mappedBlocks.push({
-        id: 'blk_refs',
-        type: 'source_reference',
-        title: 'Grounded Sources',
-        items: sourceRefs.map((r) => r.citation_label),
-        narration: `This lesson is grounded in ${[...new Set(sourceRefs.map((r) => r.source_title))].join(' and ')}.`,
-        duration_estimate: 4,
-        source_refs: sourceRefs,
-      });
-    }
-
     const retrievedSources = chunks.map((c) => ({
       chunk_id: c.chunk_id,
       source_id: c.source_id,
@@ -1816,7 +1869,7 @@ async function generateGroundedLesson(pool, {
         schema_version: '2.0',
         lesson_title: lessonTitle,
         subject: subjectName,
-        chapter: chapterName,
+        chapter: '',
         mode,
         language: 'English',
         is_grounded: true,
@@ -1834,9 +1887,9 @@ async function generateGroundedLesson(pool, {
       id: 'blk_1',
       type: 'heading',
       title: lessonTitle,
-      content: `${subjectName} • ${chapterName} (${mode.toUpperCase()} MODE)`,
-      narration: `Welcome to Indraprastha NEET Academy. Today in ${mode} mode, let us study ${stemForTitle.replace(/\s+/g, ' ').trim()} from ${chapterName}.`,
-      duration_estimate: 5,
+      content: `${subjectName} • ${mode.toUpperCase()} MODE`,
+      narration: '',
+      duration_estimate: 4,
       source_refs: topChunks.slice(0, 1).map(makeRef),
     },
   ];
@@ -1928,33 +1981,12 @@ async function generateGroundedLesson(pool, {
     });
   }
 
-  blocks.push({
-    id: 'blk_refs',
-    type: 'source_reference',
-    title: 'Grounded Sources',
-    items: sourceRefs.map((r) => r.citation_label),
-    narration: `This lesson is grounded strictly in ${[...new Set(sourceRefs.map((r) => r.source_title))].join(' and ')}.`,
-    duration_estimate: 4,
-    source_refs: sourceRefs,
-  });
-
-  const retrievedSources = chunks.map((c) => ({
-    chunk_id: c.chunk_id,
-    source_id: c.source_id,
-    source_title: c.source_title,
-    citation_label: c.citation_label,
-    vector_score: c.vector_score,
-    fts_score: c.fts_score,
-    combined_score: c.combined_score,
-    excerpt: (c.text_content || '').slice(0, 240),
-  }));
-
   return {
     lesson: {
       schema_version: '2.0',
       lesson_title: lessonTitle,
       subject: subjectName,
-      chapter: chapterName,
+      chapter: '',
       mode,
       language: 'English',
       is_grounded: true,
