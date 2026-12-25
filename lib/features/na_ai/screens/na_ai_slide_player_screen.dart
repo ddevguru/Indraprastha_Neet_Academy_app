@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 
 import '../models/na_ai_models.dart';
 import '../services/na_ai_repository.dart';
+import '../services/scientific_speech_normalizer.dart';
 import '../widgets/na_ai_pen_overlay.dart';
 import '../widgets/na_ai_slide_diagram.dart';
 
@@ -66,6 +67,11 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   bool _isPlaying = false;
   bool _voiceMuted = false;
   double _audioProgress = 0.0;
+  double _ttsProgressTarget = 0.0;
+  double _playbackSpeed = 1.15;
+  bool _backendTtsDisabled = false;
+  int _activeSpokenLen = 1;
+  bool _ttsSpeaking = false;
   bool _showCheckIn = false;
   bool _showDoubtBox = false;
   bool _recordingDoubt = false;
@@ -130,11 +136,75 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     } catch (_) {}
   }
 
+  double _ttsRateForSpeed(double speed) {
+    if (speed >= 1.25) return 0.62;
+    if (speed >= 1.10) return 0.56;
+    return 0.50;
+  }
+
   Future<void> _initFallbackTts() async {
     try {
       await _ttsFallback.setLanguage('en-IN');
-      await _ttsFallback.setSpeechRate(0.50);
-      await _ttsFallback.setPitch(1.04);
+      await _ttsFallback.setSpeechRate(_ttsRateForSpeed(_playbackSpeed));
+      await _ttsFallback.setPitch(1.03);
+      await _ttsFallback.setVolume(1.0);
+
+      final voices = await _ttsFallback.getVoices;
+      if (voices is List) {
+        Map<String, String>? bestVoice;
+        int bestScore = -1;
+        for (final v in voices) {
+          if (v is Map) {
+            final name = (v['name'] ?? '').toString().toLowerCase();
+            final locale = (v['locale'] ?? '').toString().toLowerCase();
+            if (!locale.contains('en-in') && !locale.contains('en_in') && !name.contains('india')) {
+              continue;
+            }
+            int sc = 1;
+            if (locale == 'en-in' || locale == 'en_in') sc += 3;
+            if (name.contains('network') || name.contains('neural')) sc += 5;
+            if (name.contains('ene') || name.contains('end') || name.contains('ena') || name.contains('female')) {
+              sc += 3;
+            }
+            if (sc > bestScore) {
+              bestScore = sc;
+              bestVoice = {
+                'name': (v['name'] ?? '').toString(),
+                'locale': (v['locale'] ?? '').toString(),
+              };
+            }
+          }
+        }
+        if (bestVoice != null) {
+          await _ttsFallback.setVoice(bestVoice);
+        }
+      }
+
+      _ttsFallback.setStartHandler(() {
+        if (!mounted) return;
+        setState(() {
+          _ttsSpeaking = true;
+        });
+      });
+
+      _ttsFallback.setProgressHandler((String text, int start, int end, String word) {
+        if (!mounted || !_ttsSpeaking) return;
+        final len = text.isNotEmpty ? text.length : _activeSpokenLen;
+        if (len <= 0) return;
+        final frac = (end / len).clamp(0.0, 0.99);
+        if (frac > _ttsProgressTarget) {
+          _ttsProgressTarget = frac;
+        }
+      });
+
+      _ttsFallback.setCompletionHandler(() {
+        final gen = _playGen;
+        final slide = _currentSlide;
+        if (!mounted || !_ttsSpeaking || slide == null) return;
+        _ttsSpeaking = false;
+        _fallbackTimer?.cancel();
+        _onSlideNarrationComplete(gen, slide);
+      });
     } catch (_) {}
   }
 
@@ -212,6 +282,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   }
 
   Future<File?> _getOrFetchAudioFile(String cacheKey, String text) {
+    if (_backendTtsDisabled) return Future.value(null);
     if (_audioFileCache.containsKey(cacheKey)) {
       return Future.value(_audioFileCache[cacheKey]);
     }
@@ -220,7 +291,12 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     }
     final fut = () async {
       try {
-        final bytes = await _repo.fetchTtsAudioBytes(text, voice: 'coral');
+        final spoken = ScientificSpeechNormalizer.normalize(text);
+        final bytes = await _repo.fetchTtsAudioBytes(spoken, voice: 'coral');
+        if (bytes == null || bytes.isEmpty) {
+          _backendTtsDisabled = true;
+          return null;
+        }
         final dir = await getTemporaryDirectory();
         final file = File('${dir.path}/na_slide_${cacheKey.hashCode}.mp3');
         await file.writeAsBytes(bytes, flush: true);
@@ -235,6 +311,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   }
 
   void _prefetchNextSlide(int nextIdx) {
+    if (_backendTtsDisabled) return;
     if (_deck == null || nextIdx < 0 || nextIdx >= _deck!.slides.length) return;
     final nextSlide = _deck!.slides[nextIdx];
     if (nextSlide.narration.trim().isEmpty) return;
@@ -242,6 +319,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   }
 
   Future<void> _stopAudio() async {
+    _ttsSpeaking = false;
     _progressTimer?.cancel();
     _fallbackTimer?.cancel();
     try {
@@ -270,12 +348,15 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         _clarificationSlide = overrideSlide;
       }
       _audioProgress = 0.0;
+      _ttsProgressTarget = 0.0;
       _showCheckIn = false;
       _showDoubtBox = false;
       _isPlaying = true;
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureTargets());
+    await Future.delayed(const Duration(milliseconds: 60));
+    if (!mounted || gen != _playGen) return;
 
     if (overrideSlide == null && widget.sessionId != null && _deck != null) {
       _repo.updateSessionProgress(
@@ -297,58 +378,95 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     final slide = _currentSlide;
     if (slide == null) return;
 
-    if (_voiceMuted || slide.narration.trim().isEmpty) {
+    final spokenText = ScientificSpeechNormalizer.normalize(slide.narration);
+    if (_voiceMuted || spokenText.isEmpty) {
+      _runSilentProgressTimer(gen, durationSeconds: 7, slide: slide);
+      return;
+    }
+
+    if (!_backendTtsDisabled) {
+      final cacheKey = overrideSlide != null ? 'clar_${DateTime.now().millisecondsSinceEpoch}' : 'slide_$index';
+      final file = await _getOrFetchAudioFile(cacheKey, spokenText);
+      if (!mounted || gen != _playGen) return;
+
+      if (file != null && await file.exists()) {
+        try {
+          final ctrl = VideoPlayerController.file(file);
+          await ctrl.initialize();
+          if (!mounted || gen != _playGen) {
+            await ctrl.dispose();
+            return;
+          }
+          _audioCtrl = ctrl;
+          await ctrl.setVolume(1.0);
+          await ctrl.setPlaybackSpeed(_playbackSpeed);
+          await ctrl.play();
+
+          _progressTimer = Timer.periodic(const Duration(milliseconds: 30), (t) {
+            if (!mounted || gen != _playGen || _audioCtrl == null) {
+              t.cancel();
+              return;
+            }
+            final val = _audioCtrl!.value;
+            final totalMs = val.duration.inMilliseconds;
+            final posMs = val.position.inMilliseconds;
+            if (totalMs > 0) {
+              final p = (posMs / totalMs).clamp(0.0, 1.0);
+              setState(() => _audioProgress = p);
+              if (!val.isPlaying && posMs >= totalMs - 60) {
+                t.cancel();
+                _onSlideNarrationComplete(gen, slide);
+              }
+            }
+          });
+          return;
+        } catch (_) {}
+      }
+    }
+
+    _runNativeTts(gen, slide, spokenText);
+  }
+
+  Future<void> _runNativeTts(int gen, NaAiSlide slide, String spokenText) async {
+    _activeSpokenLen = spokenText.length.clamp(1, 100000);
+    _ttsProgressTarget = 0.0;
+    _ttsSpeaking = true;
+
+    try {
+      await _ttsFallback.setSpeechRate(_ttsRateForSpeed(_playbackSpeed));
+      // Small settle delay after stop() so Android TTS never drops the opening greeting
+      await Future.delayed(const Duration(milliseconds: 90));
+      if (!mounted || gen != _playGen) return;
+      await _ttsFallback.speak(spokenText);
+    } catch (_) {
       _runSilentProgressTimer(gen, durationSeconds: 8, slide: slide);
       return;
     }
 
-    final cacheKey = overrideSlide != null ? 'clar_${DateTime.now().millisecondsSinceEpoch}' : 'slide_$index';
-    final file = await _getOrFetchAudioFile(cacheKey, slide.narration);
-    if (!mounted || gen != _playGen) return;
+    // Smooth 30fps follower locked to real TTS word-progress callbacks (never races ahead of audio)
+    final words = spokenText.split(RegExp(r'\s+')).length;
+    final maxFailSafeMs = ((words / 1.4) * 1000).clamp(9000, 55000).round();
+    final startedAt = DateTime.now();
 
-    if (file != null && await file.exists()) {
-      try {
-        final ctrl = VideoPlayerController.file(file);
-        await ctrl.initialize();
-        if (!mounted || gen != _playGen) {
-          await ctrl.dispose();
-          return;
-        }
-        _audioCtrl = ctrl;
-        await ctrl.setVolume(1.0);
-        await ctrl.play();
-
-        _progressTimer = Timer.periodic(const Duration(milliseconds: 35), (t) {
-          if (!mounted || gen != _playGen || _audioCtrl == null) {
-            t.cancel();
-            return;
-          }
-          final val = _audioCtrl!.value;
-          final totalMs = val.duration.inMilliseconds;
-          final posMs = val.position.inMilliseconds;
-          if (totalMs > 0) {
-            final p = (posMs / totalMs).clamp(0.0, 1.0);
-            setState(() => _audioProgress = p);
-            if (!val.isPlaying && posMs >= totalMs - 120) {
-              t.cancel();
-              _onSlideNarrationComplete(gen, slide);
-            }
-          }
-        });
+    _fallbackTimer = Timer.periodic(const Duration(milliseconds: 35), (t) {
+      if (!mounted || gen != _playGen) {
+        t.cancel();
         return;
-      } catch (_) {}
-    }
-
-    _runTtsFallback(gen, slide);
-  }
-
-  Future<void> _runTtsFallback(int gen, NaAiSlide slide) async {
-    final words = slide.narration.split(RegExp(r'\s+')).length;
-    final estSec = (words / 2.4).clamp(5.0, 35.0);
-    try {
-      await _ttsFallback.speak(slide.narration);
-    } catch (_) {}
-    _runSilentProgressTimer(gen, durationSeconds: estSec, slide: slide);
+      }
+      if (!_isPlaying) return;
+      final elapsedMs = DateTime.now().difference(startedAt).inMilliseconds;
+      if (elapsedMs > maxFailSafeMs) {
+        t.cancel();
+        _ttsSpeaking = false;
+        _onSlideNarrationComplete(gen, slide);
+        return;
+      }
+      // Glide smoothly up to the latest real TTS word boundary target (+ slight gentle motion between words)
+      final nextVal = (_audioProgress + 0.025).clamp(0.0, (_ttsProgressTarget + 0.03).clamp(0.0, 0.98));
+      if (nextVal > _audioProgress) {
+        setState(() => _audioProgress = nextVal);
+      }
+    });
   }
 
   void _runSilentProgressTimer(int gen, {required double durationSeconds, required NaAiSlide slide}) {
@@ -389,15 +507,29 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     }
   }
 
+  Future<void> _cycleSpeed() async {
+    final next = _playbackSpeed < 1.1
+        ? 1.15
+        : _playbackSpeed < 1.25
+            ? 1.30
+            : 1.0;
+    setState(() => _playbackSpeed = next);
+    try {
+      await _audioCtrl?.setPlaybackSpeed(next);
+      await _ttsFallback.setSpeechRate(_ttsRateForSpeed(next));
+    } catch (_) {}
+  }
+
   Future<void> _togglePlayPause() async {
     if (_isPlaying) {
       setState(() => _isPlaying = false);
       try {
         await _audioCtrl?.pause();
         await _ttsFallback.stop();
+        _ttsSpeaking = false;
       } catch (_) {}
     } else {
-      if (_audioProgress >= 0.98) {
+      if (_audioProgress >= 0.98 || _audioCtrl == null) {
         _playSlide(_slideIndex, overrideSlide: _clarificationSlide);
         return;
       }
@@ -800,9 +932,12 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                                 controller: _doubtCtrl,
                                 style: const TextStyle(color: Colors.white, fontSize: 13),
                                 decoration: const InputDecoration(
+                                  filled: false,
                                   hintText: 'Type or speak what confused you...',
                                   hintStyle: TextStyle(color: Colors.white54),
                                   border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
                                   isDense: true,
                                 ),
                                 onSubmitted: (val) {
@@ -956,6 +1091,21 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: _isPlaying ? const Color(0xFFEF4444) : Colors.white38,
+                      ),
+                    ),
+                    InkWell(
+                      onTap: _cycleSpeed,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        child: Text(
+                          '${_playbackSpeed.toStringAsFixed(_playbackSpeed == 1.0 ? 1 : 2)}x',
+                          style: const TextStyle(
+                            color: Color(0xFFFFA66B),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
                     InkWell(

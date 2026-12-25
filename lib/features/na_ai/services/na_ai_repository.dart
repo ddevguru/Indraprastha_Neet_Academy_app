@@ -320,16 +320,22 @@ class NaAiRepository {
     });
   }
 
-  Future<Uint8List> fetchTtsAudioBytes(String text, {String voice = 'coral'}) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/na-ai/student/tts'),
-      headers: await _headers(),
-      body: jsonEncode({'text': text, 'voice': voice}),
-    );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('TTS failed (${res.statusCode})');
+  Future<Uint8List?> fetchTtsAudioBytes(String text, {String voice = 'coral'}) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/na-ai/student/tts'),
+            headers: await _headers(),
+            body: jsonEncode({'text': text, 'voice': voice}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
-    return res.bodyBytes;
   }
 }
 

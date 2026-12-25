@@ -476,13 +476,16 @@ router.post('/student/tts', userAuth, async (req, res) => {
   try {
     const { text = '', voice = 'coral' } = req.body || {};
     const audioBuf = await synthesizeSpeechMp3({ text, voice });
+    if (!audioBuf) {
+      return res.status(204).end();
+    }
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', audioBuf.length);
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.send(audioBuf);
   } catch (err) {
     console.warn('[NAAI_TTS_ERROR]', err.message);
-    res.status(500).json({ error: err.message || 'TTS generation failed' });
+    res.status(204).end();
   }
 });
 

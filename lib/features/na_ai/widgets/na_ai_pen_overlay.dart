@@ -53,12 +53,13 @@ class NaAiPenOverlay extends StatelessWidget {
     final noteWidgets = <Widget>[];
     for (final ann in annotations) {
       if (ann.type != 'note' || ann.text.isEmpty) continue;
-      if (progress < ann.atProgress) continue;
+      final startAt = (ann.atProgress - 0.04).clamp(0.02, 0.90);
+      if (progress < startAt) continue;
 
       final rect = _resolveBaseRect(ann.target);
       if (rect == null) continue;
 
-      final t = ((progress - ann.atProgress) / 0.14).clamp(0.0, 1.0);
+      final t = ((progress - startAt) / 0.07).clamp(0.0, 1.0);
       final color = _resolveColor(ann.color);
 
       double left = rect.left;
@@ -144,11 +145,12 @@ class _PenStrokesPainter extends CustomPainter {
     Color activePenColor = const Color(0xFFC81E1E);
 
     for (final ann in annotations) {
-      if (progress < ann.atProgress) continue;
+      final startAt = (ann.atProgress - 0.04).clamp(0.02, 0.90);
+      if (progress < startAt) continue;
       final rect = resolveBaseRect(ann.target);
       if (rect == null) continue;
 
-      final t = ((progress - ann.atProgress) / 0.14).clamp(0.0, 1.0);
+      final t = ((progress - startAt) / 0.07).clamp(0.0, 1.0);
       final color = resolveColor(ann.color);
 
       if (ann.type == 'note') {

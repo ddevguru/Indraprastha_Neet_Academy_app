@@ -426,18 +426,23 @@ class _NaAiScreenState extends State<NaAiScreen> {
   Widget build(BuildContext context) {
     final user = context.watch<AuthBloc>().state.user;
     final greet = _timeGreetingAndWish(user?.fullName ?? '');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final bgColors = isDark
+        ? const [Color(0xFF0F1117), Color(0xFF151922), Color(0xFF1B1715)]
+        : const [Color(0xFFFFEFE2), Color(0xFFFFFBF8), Color(0xFFFDF8FF)];
+    final cardBg = isDark ? const Color(0xFF171A22) : Colors.white;
+    final cardBorder = isDark ? const Color(0xFF2F3544) : const Color(0xFFF3E8DF);
+    final titleCol = isDark ? Colors.white : const Color(0xFF111827);
+    final mutedCol = isDark ? const Color(0xFFB2BAC7) : const Color(0xFF4B5563);
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color(0xFFFFEFE2),
-              Color(0xFFFFFBF8),
-              Color(0xFFFDF8FF),
-            ],
+            colors: bgColors,
           ),
         ),
         child: SafeArea(
@@ -450,32 +455,34 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   children: [
                     IconButton(
                       tooltip: 'History',
-                      icon: const Icon(Icons.menu_rounded, color: Color(0xFF1F2937)),
+                      icon: Icon(Icons.menu_rounded, color: titleCol),
                       onPressed: _showHistorySheet,
                     ),
                     if (Navigator.of(context).canPop())
                       IconButton(
                         tooltip: 'Back to App',
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: Color(0xFF1F2937)),
+                        icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: titleCol),
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     const Spacer(),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.9),
+                        color: isDark ? const Color(0xFF1F2430) : Colors.white.withValues(alpha: 0.9),
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: const Color(0xFFFDBA74)),
+                        border: Border.all(
+                          color: isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74),
+                        ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
-                          SizedBox(width: 6),
+                          const Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
+                          const SizedBox(width: 6),
                           Text(
                             'Indian English',
                             style: TextStyle(
-                              color: Color(0xFFD97706),
+                              color: isDark ? const Color(0xFFFFA66B) : const Color(0xFFD97706),
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -541,8 +548,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                           Text(
                             greet.greeting,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFF111827),
+                            style: TextStyle(
+                              color: titleCol,
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
                             ),
@@ -551,8 +558,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                           Text(
                             greet.wish,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFF4B5563),
+                            style: TextStyle(
+                              color: mutedCol,
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
                             ),
@@ -570,12 +577,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
+                    color: cardBg,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFF3E8DF)),
+                    border: Border.all(color: cardBorder),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
+                        color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
@@ -583,8 +590,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   ),
                   child: Row(
                     children: [
-                      _buildTab(0, 'Doubt'),
-                      _buildTab(1, 'Session'),
+                      _buildTab(0, 'Doubt', isDark),
+                      _buildTab(1, 'Session', isDark),
                     ],
                   ),
                 ),
@@ -599,10 +606,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.08),
+                      color: Colors.red.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                    child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
                   ),
                 ),
 
@@ -613,8 +620,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     : IndexedStack(
                         index: _activeTab,
                         children: [
-                          _buildDoubtTab(),
-                          _buildSessionTab(),
+                          _buildDoubtTab(isDark),
+                          _buildSessionTab(isDark),
                         ],
                       ),
               ),
@@ -625,7 +632,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
     );
   }
 
-  Widget _buildTab(int index, String label) {
+  Widget _buildTab(int index, String label, bool isDark) {
     final selected = _activeTab == index;
     return Expanded(
       child: InkWell(
@@ -635,14 +642,18 @@ class _NaAiScreenState extends State<NaAiScreen> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFFFF1E6) : Colors.transparent,
+            color: selected
+                ? (isDark ? const Color(0x33FF5A00) : const Color(0xFFFFF1E6))
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           alignment: Alignment.center,
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? const Color(0xFFFF5A00) : const Color(0xFF6B7280),
+              color: selected
+                  ? (isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00))
+                  : (isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280)),
               fontSize: 14,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
             ),
@@ -653,13 +664,19 @@ class _NaAiScreenState extends State<NaAiScreen> {
   }
 
   // ==================== TAB 1: DOUBT ====================
-  Widget _buildDoubtTab() {
+  Widget _buildDoubtTab(bool isDark) {
     const quickDoubts = [
       'Two trains moving in opposite directions at 54 km/h and 36 km/h cross each other. Find relative speed.',
       'Why does C4 pathway prevent photorespiration in tropical plants?',
       'Which of the following organisms do not reproduce? (a) Mules (b) Worker bees (c) Infertile human couples (d) All of these',
       'Explain SN1 vs SN2 reaction mechanism with stereochemistry.',
     ];
+
+    final cardBg = isDark ? const Color(0xFF171A22) : Colors.white;
+    final cardBorder = isDark ? const Color(0xFF2F3544) : const Color(0xFFF3E8DF);
+    final textCol = isDark ? Colors.white : const Color(0xFF111827);
+    final hintCol = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF9CA3AF);
+    final canSubmitDoubt = _doubtCtrl.text.trim().isNotEmpty || _selectedImage != null;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -669,12 +686,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: cardBg,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFF3E8DF)),
+              border: Border.all(color: cardBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
                   blurRadius: 14,
                   offset: const Offset(0, 6),
                 ),
@@ -688,14 +705,14 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: (_recording ? Colors.red : const Color(0xFFFF5A00)).withValues(alpha: 0.1),
+                      color: (_recording ? Colors.red : const Color(0xFFFF5A00)).withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
                       children: [
                         Icon(
                           _recording ? Icons.graphic_eq_rounded : Icons.hourglass_top_rounded,
-                          color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                          color: _recording ? Colors.redAccent : const Color(0xFFFF7A2F),
                           size: 18,
                         ),
                         const SizedBox(width: 8),
@@ -705,7 +722,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 ? 'Listening... Tap Speak again to ask'
                                 : 'Transcribing your voice...',
                             style: TextStyle(
-                              color: _recording ? Colors.red : const Color(0xFFFF5A00),
+                              color: _recording ? Colors.redAccent : const Color(0xFFFF7A2F),
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
@@ -719,9 +736,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF7ED),
+                      color: isDark ? const Color(0xFF232836) : const Color(0xFFFFF7ED),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFFDBA74)),
+                      border: Border.all(color: isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
                     ),
                     child: Row(
                       children: [
@@ -730,14 +747,18 @@ class _NaAiScreenState extends State<NaAiScreen> {
                           child: Image.file(_selectedImage!, width: 48, height: 48, fit: BoxFit.cover),
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Question photo attached',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF9A3412)),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? const Color(0xFFFFA66B) : const Color(0xFF9A3412),
+                            ),
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18),
+                          icon: Icon(Icons.close_rounded, size: 18, color: textCol),
                           onPressed: () => setState(() {
                             _selectedImage = null;
                             _selectedImageMime = null;
@@ -746,25 +767,62 @@ class _NaAiScreenState extends State<NaAiScreen> {
                       ],
                     ),
                   ),
-                TextField(
-                  controller: _doubtCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
-                  decoration: const InputDecoration(
-                    hintText: 'Ask any Physics, Chemistry or Biology doubt...\n(Type, upload question photo, or speak)',
-                    hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
-                    border: InputBorder.none,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _doubtCtrl,
+                        minLines: 2,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.send,
+                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (_) => _submitDoubt(),
+                        style: TextStyle(color: textCol, fontSize: 14),
+                        decoration: InputDecoration(
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          hintText: 'Ask any Physics, Chemistry or Biology doubt...\n(Type, upload question photo, or speak)',
+                          hintStyle: TextStyle(color: hintCol, fontSize: 13.5),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: canSubmitDoubt ? () => _submitDoubt() : null,
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        margin: const EdgeInsets.only(bottom: 4),
+                        decoration: BoxDecoration(
+                          color: canSubmitDoubt
+                              ? const Color(0xFFFF5A00)
+                              : (isDark ? const Color(0xFF2B3140) : const Color(0xFFE5E7EB)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.arrow_forward_rounded,
+                          color: canSubmitDoubt
+                              ? Colors.white
+                              : (isDark ? const Color(0xFF6B7280) : Colors.white),
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     OutlinedButton.icon(
                       onPressed: _showImagePickerSheet,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFFF5A00),
-                        side: const BorderSide(color: Color(0xFFFDBA74)),
+                        foregroundColor: isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00),
+                        side: BorderSide(color: isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       icon: const Icon(Icons.camera_alt_outlined, size: 18),
@@ -774,8 +832,14 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     OutlinedButton.icon(
                       onPressed: _toggleVoiceRecording,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: _recording ? Colors.red : const Color(0xFFFF5A00),
-                        side: BorderSide(color: _recording ? Colors.red : const Color(0xFFFDBA74)),
+                        foregroundColor: _recording
+                            ? Colors.redAccent
+                            : (isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00)),
+                        side: BorderSide(
+                          color: _recording
+                              ? Colors.redAccent
+                              : (isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
+                        ),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       icon: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 18),
@@ -783,9 +847,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     ),
                     const Spacer(),
                     FilledButton.icon(
-                      onPressed: () => _submitDoubt(),
+                      onPressed: canSubmitDoubt ? () => _submitDoubt() : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFFFF5A00),
+                        disabledBackgroundColor: isDark ? const Color(0xFF2B3140) : const Color(0xFFE5E7EB),
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
@@ -798,9 +863,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
             ),
           ),
           const SizedBox(height: 20),
-          const Text(
+          Text(
             'Try asking a live doubt:',
-            style: TextStyle(color: Color(0xFF374151), fontSize: 13.5, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: isDark ? const Color(0xFFE5E7EB) : const Color(0xFF374151),
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 10),
           for (final q in quickDoubts)
@@ -813,9 +882,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: cardBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFF3E8DF)),
+                    border: Border.all(color: cardBorder),
                   ),
                   child: Row(
                     children: [
@@ -824,10 +893,14 @@ class _NaAiScreenState extends State<NaAiScreen> {
                       Expanded(
                         child: Text(
                           q,
-                          style: const TextStyle(color: Color(0xFF1F2937), fontSize: 12.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: isDark ? const Color(0xFFF3F4F6) : const Color(0xFF1F2937),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: Color(0xFF9CA3AF)),
+                      Icon(Icons.arrow_forward_ios_rounded, size: 13, color: isDark ? const Color(0xFF6B7280) : const Color(0xFF9CA3AF)),
                     ],
                   ),
                 ),
@@ -839,8 +912,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
   }
 
   // ==================== TAB 2: SESSION ====================
-  Widget _buildSessionTab() {
+  Widget _buildSessionTab(bool isDark) {
     final query = _sessionSearchCtrl.text.trim();
+    final cardBg = isDark ? const Color(0xFF171A22) : Colors.white;
+    final cardBorder = isDark ? const Color(0xFF2F3544) : const Color(0xFFF3E8DF);
+    final textCol = isDark ? Colors.white : const Color(0xFF111827);
+    final subCol = isDark ? const Color(0xFFB2BAC7) : const Color(0xFF6B7280);
 
     return Column(
       children: [
@@ -849,12 +926,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: cardBg,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFF3E8DF)),
+              border: Border.all(color: cardBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -865,24 +942,31 @@ class _NaAiScreenState extends State<NaAiScreen> {
                 Expanded(
                   child: TextField(
                     controller: _sessionSearchCtrl,
-                    onChanged: _onSearchSessionsChanged,
+                    onChanged: (val) {
+                      setState(() {});
+                      _onSearchSessionsChanged(val);
+                    },
                     onSubmitted: (val) {
                       if (val.trim().isNotEmpty) {
                         _launchSessionPlayer(topic: val.trim(), mode: 'session');
                       }
                     },
-                    style: const TextStyle(color: Color(0xFF111827), fontSize: 14),
+                    style: TextStyle(color: textCol, fontSize: 14),
                     decoration: const InputDecoration(
+                      filled: false,
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
                       hintText: 'Search topic (e.g. Relative motion)',
                       hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13.5),
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                     ),
                   ),
                 ),
                 IconButton(
                   icon: Icon(
                     _recording ? Icons.stop_circle_rounded : Icons.mic_none_rounded,
-                    color: _recording ? Colors.red : const Color(0xFF6B7280),
+                    color: _recording ? Colors.redAccent : subCol,
                     size: 20,
                   ),
                   onPressed: _toggleVoiceRecording,
@@ -895,13 +979,21 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     }
                   },
                   child: Container(
-                    width: 32,
-                    height: 32,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: query.isNotEmpty ? const Color(0xFFFF5A00) : const Color(0xFFE5E7EB),
+                      color: query.isNotEmpty
+                          ? const Color(0xFFFF5A00)
+                          : (isDark ? const Color(0xFF2B3140) : const Color(0xFFE5E7EB)),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 17),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      color: query.isNotEmpty
+                          ? Colors.white
+                          : (isDark ? const Color(0xFF6B7280) : Colors.white),
+                      size: 18,
+                    ),
                   ),
                 ),
               ],
@@ -913,12 +1005,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
           child: Container(
             margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: cardBg,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFF3E8DF)),
+              border: Border.all(color: cardBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.03),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -937,14 +1029,20 @@ class _NaAiScreenState extends State<NaAiScreen> {
                           ),
                           title: Text(
                             'Teach "$query"',
-                            style: const TextStyle(
-                              color: Color(0xFFFF5A00),
+                            style: TextStyle(
+                              color: isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00),
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          subtitle: const Text('Start interactive blackboard lesson', style: TextStyle(fontSize: 11.5)),
-                          trailing: const Icon(Icons.play_arrow_rounded, color: Color(0xFFFF5A00)),
+                          subtitle: Text(
+                            'Start interactive blackboard lesson',
+                            style: TextStyle(fontSize: 11.5, color: subCol),
+                          ),
+                          trailing: Icon(
+                            Icons.play_arrow_rounded,
+                            color: isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00),
+                          ),
                           onTap: () => _launchSessionPlayer(topic: query, mode: 'session'),
                         ),
                       for (final s in _sessionResults)
@@ -968,8 +1066,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                     children: [
                                       Text(
                                         s.title,
-                                        style: const TextStyle(
-                                          color: Color(0xFF111827),
+                                        style: TextStyle(
+                                          color: textCol,
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w700,
                                         ),
@@ -977,8 +1075,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                       const SizedBox(height: 2),
                                       Text(
                                         s.subject,
-                                        style: const TextStyle(
-                                          color: Color(0xFF6B7280),
+                                        style: TextStyle(
+                                          color: subCol,
                                           fontSize: 11.5,
                                         ),
                                       ),
@@ -989,14 +1087,16 @@ class _NaAiScreenState extends State<NaAiScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFFF1E6),
+                                    color: isDark ? const Color(0x28FF5A00) : const Color(0xFFFFF1E6),
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: const Color(0xFFFED7AA)),
+                                    border: Border.all(
+                                      color: isDark ? const Color(0x66FF5A00) : const Color(0xFFFED7AA),
+                                    ),
                                   ),
                                   child: Text(
                                     s.tag,
-                                    style: const TextStyle(
-                                      color: Color(0xFF9A3412),
+                                    style: TextStyle(
+                                      color: isDark ? const Color(0xFFFFA66B) : const Color(0xFF9A3412),
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w800,
                                     ),

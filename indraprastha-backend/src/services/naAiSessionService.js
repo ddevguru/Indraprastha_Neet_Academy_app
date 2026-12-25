@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { hybridRetrieve } = require('./naAiService');
+const { normalizeScientificSpeech } = require('./scientificSpeechNormalizer');
 
 const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
 const GROQ_MODEL = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
@@ -523,7 +524,11 @@ You create an interactive, slide-by-slide blackboard lesson that plays like a li
 CRITICAL VOICE & LANGUAGE RULES:
 1. "narration" MUST be strictly in warm, natural, conversational **Indian English ONLY** (NO Hindi, NO Hinglish words like "chalo", "aaj", "samajh", "kya", "dekho", "sahi"). Speak like an approachable, sharp Indian NEET faculty member — e.g., "Hi <Name>, welcome to my class! Let us begin today's lesson.", "Observe carefully...", "Did you understand this clearly?".
 2. Keep slide text, titles, bullets, and equations crisp and clean in **Indian English** with **Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
-3. In "narration", write speakable words (write "v A B equals v A minus v B", "10 to the power minus 3", "Option B", "delta x") without markdown symbols or brackets.
+3. In "narration", ALWAYS write crisp, natural speakable Indian English:
+   - Chemical elements & compounds: ALWAYS write full names (write "potassium" instead of "K", "sodium" instead of "Na", "calcium" instead of "Ca", "potassium hydroxide" instead of "KOH", "sulfuric acid" instead of "H2SO4").
+   - Equilibrium & rate constants: write spaced capital letters ("K A" instead of "Ka", "K B" instead of "Kb", "K P" instead of "Kp", "K S P" instead of "Ksp", "p K A" instead of "pKa", "p H" instead of "pH").
+   - Powers, signs, Greek symbols & units: write full spoken forms ("10 to the power minus 3", "x squared", "meters per second squared", "kilojoules per mole", "delta x", "Option B", "equals", "gives").
+   - Keep narration brisk, energetic, and concise (2-4 crisp sentences per slide) without markdown symbols or brackets.
 4. Personalize Slide 1 narration with the student's first name if provided!
 
 SLIDE ARCHITECTURE (generate 6-7 slides for an AI Session, or 4-5 slides for an AI Doubt):
@@ -728,7 +733,9 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       equation: String(s.equation || '').trim(),
       diagram: s.diagram && typeof s.diagram === 'object' ? s.diagram : null,
       annotations,
-      narration: String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`,
+      narration: normalizeScientificSpeech(
+        String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`
+      ),
       check_in: {
         enabled: Boolean(s.check_in?.enabled ?? (idx === 1 || idx === total - 1)),
         prompt: String(s.check_in?.prompt || 'Did you understand this clearly?'),
@@ -1020,7 +1027,7 @@ async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '
           : [],
         equation: String(raw.equation || '').trim(),
         annotations: Array.isArray(raw.annotations) ? raw.annotations : [],
-        narration: String(raw.narration).trim(),
+        narration: normalizeScientificSpeech(String(raw.narration).trim()),
       };
     }
   } catch (err) {
@@ -1084,7 +1091,7 @@ async function _fetchFreeIndianTtsMp3(text) {
 }
 
 async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
-  const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
+  const cleanText = normalizeScientificSpeech(String(text || ''));
   if (!cleanText) throw new Error('Text is required for TTS');
 
   const safeVoice = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'].includes(voice)
@@ -1108,9 +1115,10 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
       const resp = await client.audio.speech.create({
         model: 'gpt-4o-mini-tts',
         voice: safeVoice,
+        speed: 1.12,
         input: cleanText.slice(0, 2000),
         instructions:
-          'Speak in a warm, friendly, clear Indian English teacher voice (pure Indian English only, no Hindi), steady pacing for a NEET student.',
+          'Speak in a warm, friendly, energetic Indian English teacher voice (pure Indian English only, no Hindi), brisk clear pacing for a NEET student.',
         response_format: 'mp3',
       });
       audioBuffer = Buffer.from(await resp.arrayBuffer());
@@ -1127,6 +1135,7 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
           const resp2 = await client.audio.speech.create({
             model: 'tts-1',
             voice: fallbackVoice,
+            speed: 1.12,
             input: cleanText.slice(0, 2000),
             response_format: 'mp3',
           });
@@ -1139,7 +1148,7 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
   }
 
   if (!audioBuffer) {
-    audioBuffer = await _fetchFreeIndianTtsMp3(cleanText.slice(0, 1600));
+    return null;
   }
 
   if (_ttsCache.size >= MAX_TTS_CACHE) {
