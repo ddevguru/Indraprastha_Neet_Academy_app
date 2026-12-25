@@ -2,10 +2,6 @@ const crypto = require('crypto');
 const { hybridRetrieve } = require('./naAiService');
 const { normalizeScientificSpeech } = require('./scientificSpeechNormalizer');
 
-const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
-const GROQ_MODEL = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
-const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
-
 // Simple in-memory LRU cache for TTS MP3 buffers (up to 80 slides)
 const _ttsCache = new Map();
 const MAX_TTS_CACHE = 80;
@@ -531,37 +527,69 @@ CRITICAL VOICE & LANGUAGE RULES:
    - Keep narration brisk, energetic, and concise (2-4 crisp sentences per slide) without markdown symbols or brackets.
 4. Personalize Slide 1 narration with the student's first name if provided!
 
-SLIDE ARCHITECTURE (generate 6-7 slides for an AI Session, or 4-5 slides for an AI Doubt):
-Each slide MUST follow one of these layouts:
-- "hero_hook" (Slide 1): Title + chapter breadcrumb + intriguing real-world/exam hook question + schematic diagram card + timed pen annotations!
-- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, timed pen underlines/circles + "MAIN GOAL" pointer + handwritten formula notes beside points, check_in=false.
-- "concept_diagram" (Slide 3-4): Clear conceptual breakdown + visual vector/process/reaction/biology diagram + timed pen annotations, check_in=false.
-- "formula_derivation" (Slide 4-5): Core formula/mechanism/rules + step-by-step derivation + highlighted equation box + timed pen annotations, check_in=false.
-- "worked_example" or "mcq_solve": Realistic NEET numerical or MCQ solved step by step, plus common NEET exam trap, check_in=false.
-- "summary_check" (Last Slide ONLY): 3 ultra-crisp NEET takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide, never on earlier slides.
+SLIDE ARCHITECTURE (generate 5-6 slides for an AI Session, or 4-5 slides for an AI Doubt):
+SUBJECT DISCIPLINE (CRITICAL — FOLLOW STRICTLY):
+- If the topic is **Biology**:
+  * Teach STRICTLY from NCERT Class 11 & Class 12 NEET Biology syllabus!
+  * FORBIDDEN IN BIOLOGY:
+    1) NEVER invent Physics/engineering formulas (such as d = μ × E × t, drift velocity, or voltage-time calculations) and NEVER show numerical equations in "equation".
+    2) NEVER ask numerical / math calculation MCQs in Biology (NO "Calculate cardiac output if HR=72...", NO "how many bp / ml / seconds", NO worked numerical problems). Biology MCQs MUST be purely NCERT conceptual, physiological, structural, or Assertion-Reason questions!
+  * Instead of "formula_derivation" or "worked_example", ALWAYS use "concept_diagram" (NCERT mechanism & structure) and a pure conceptual NCERT "mcq_solve".
+- If the topic is **Chemistry**:
+  * Use authentic NCERT reactions, reagents, mechanisms, and standard NCERT Physical Chemistry formulas.
+- If the topic is **Physics**:
+  * Use standard NCERT Physics laws, formulas, vector/graph diagrams, and NEET-level worked examples.
 
-DIAGRAM TYPES YOU CAN SPECIFY IN "diagram":
-- "motion_1d": {"type":"motion_1d","title":"How fast does it rush past?","caption":"What do you notice?","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
+Each slide MUST follow one of these layouts:
+- "hero_hook" (Slide 1): Title + chapter breadcrumb + intriguing NCERT/exam hook question + REAL VISUAL DIAGRAM (NEVER use "comparison" or "reaction" boxes on Slide 1 when a real structure/apparatus/organ/plasmid can be drawn!) + timed pen annotations!
+- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, clean "underline" highlights + "MAIN GOAL" note, check_in=false.
+- "concept_diagram" (Slide 3-4): Clear NCERT conceptual breakdown + REAL VISUAL DIAGRAM + timed pen annotations, check_in=false.
+- "formula_derivation" (Physics/Physical Chem ONLY — NEVER for Biology!): Core formula + step-by-step derivation + highlighted equation box, check_in=false.
+- "mcq_solve" (or "worked_example" for Physics/Physical Chem ONLY): Authentic NCERT NEET concept question solved step by step (NEVER numerical for Biology!), check_in=false. CRITICAL: ALWAYS write the full step-by-step solving in "points" (3 to 4 crisp steps: Step 1, Step 2, Option comparison, Final Answer) AND put key expression in "equation" — NEVER leave "points" empty on a solving slide!
+- "summary_check" (Last Slide ONLY): 3 ultra-crisp NCERT takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide.
+- WRITTEN BOARD RULE (MANDATORY): Slides 2, 3, 4, 5, and 6 MUST ALWAYS have 2 to 4 written bullet steps in "points" visible on the blackboard so the student sees every derivation/option analysis in writing alongside the voice explanation!
+
+VISUAL DIAGRAM TYPES YOU MUST SPECIFY IN "diagram" (Slide 1 & Slide 3 MUST have a real visual diagram — NEVER use plain "flowchart" text boxes when an apparatus, cell, cycle, circuit, ray, or molecule can be drawn!):
+- "gel_electrophoresis": {"type":"gel_electrophoresis","title":"Agarose Gel Electrophoresis","caption":"Ethidium bromide + UV light → bright orange DNA bands"}
+- "pcr": {"type":"pcr","title":"Polymerase Chain Reaction (PCR)","caption":"30 cycles amplify DNA ~1 billion times"}
+- "plasmid_pbr322": {"type":"plasmid_pbr322","title":"Cloning Vector pBR322","caption":"Ori, rop & selectable markers (ampᴿ, tetᴿ)"}
+- "biology_svg": {"type":"biology_svg","diagram_id":"taxonomic_hierarchy | binomial_nomenclature | living_characteristics_flowchart | chloroplast_structure | photosynthesis_light_dark_reaction","title":"...","caption":"..."}
+- "scene" (USE THIS UNIVERSAL 300x170 CANVAS TO DRAW ANY APPARATUS, CELL, ORGAN, CIRCUIT, LENS, WAVE, OR MOLECULE FOR ANY TOPIC!):
+  {"type":"scene","title":"...","caption":"...","elements":[
+    {"shape":"rect","x":30,"y":30,"w":240,"h":100,"color":"blue","fill":true,"label":"..."},
+    {"shape":"circle","x":150,"y":80,"r":28,"color":"orange","fill":true,"label":"Nucleus"},
+    {"shape":"oval","x":150,"y":80,"rx":55,"ry":30,"color":"green","fill":true,"label":"..."},
+    {"shape":"polygon","points":[[150,25],[210,60],[210,120],[150,155],[90,120],[90,60]],"color":"cyan","fill":false,"label":"Ring"},
+    {"shape":"arc","x":150,"y":85,"r":45,"start_deg":-60,"sweep_deg":120,"color":"yellow"},
+    {"shape":"wave","x1":30,"y1":85,"x2":270,"y2":85,"amp":18,"cycles":3,"color":"cyan","label":"λ"},
+    {"shape":"arrow","x1":60,"y1":85,"x2":240,"y2":85,"color":"orange","label":"Direction"},
+    {"shape":"line","x1":20,"y1":50,"x2":280,"y2":50,"color":"slate","dashed":true},
+    {"shape":"band","x":120,"y":55,"w":6,"h":16,"color":"orange","label":"Band"},
+    {"shape":"curve","points":[[30,130],[100,40],[190,95],[270,35]],"color":"orange"},
+    {"shape":"text","x":150,"y":18,"text":"Label","color":"white","size":10}
+  ]}
+  Scene Examples (draw rich, clear labelled diagrams like these for ANY Physics/Chemistry/Biology/general topic):
+  * Biology (e.g. Nephron / Neuron / Heart): ovals/rects/curves for Bowman's capsule, loop of Henle, chambers, or axon + arrows for flow + labels.
+  * Chemistry (e.g. Galvanic Cell / Organic Ring / Orbital): two "rect" beakers + connecting salt-bridge "curve" + electrode "rect"s + "arrow" for e⁻ flow, or "polygon" hexagons for benzene/rings.
+  * Physics (e.g. Lens / Circuit / SHM / Projectile): "arc" + "line" + "arrow" for converging rays/focal point, "wave" for standing waves, or "curve" for parabolic trajectory.
+- "motion_1d": {"type":"motion_1d","title":"...","caption":"...","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
 - "vector": {"type":"vector","title":"Vector / Force Diagram","caption":"...","vectors":[{"label":"F₁","angle_deg":0,"color":"orange"},{"label":"F₂","angle_deg":60,"color":"blue"}],"resultant":"R = √(F₁² + F₂² + 2F₁F₂cosθ)"}
-- "graph": {"type":"graph","title":"...","x_label":"t (s)","y_label":"v (m/s)","curve":"linear_up | linear_down | parabola | hyperbola | sigmoid","caption":"Slope = dv/dt = a"}
-- "flowchart": {"type":"flowchart","title":"...","steps":[{"label":"Step 1","sub":"..."},{"label":"Step 2","sub":"..."},{"label":"Step 3","sub":"..."}],"caption":"..."}
+- "graph": {"type":"graph","title":"...","x_label":"t (s)","y_label":"v (m/s)","curve":"linear_up | linear_down | parabola | hyperbola | sigmoid","caption":"..."}
 - "reaction": {"type":"reaction","title":"...","reactants":"...","condition":"...","products":"...","caption":"..."}
 - "comparison": {"type":"comparison","title":"...","left_title":"...","left_items":["..."],"right_title":"...","right_items":["..."],"caption":"..."}
 
+HANDLE EVERY TOPIC LIKE CHATGPT:
+- Never refuse or give generic filler. Adapt deeply to ANY user topic or doubt across Physics, Chemistry, Biology, or interdisciplinary science, keeping Slide 1 and Slide 3–4 visually illustrated with a clean custom "scene" or matching diagram type.
+
 LIVE TEACHER PEN ANNOTATIONS ("annotations" array on each slide):
-Each annotation animates live with a moving pen tip as the teacher speaks!
-Allowed items:
-- {"at_progress": 0.25, "type": "checkmark", "target": "diagram", "color": "red"}
-- {"at_progress": 0.40, "type": "circle", "target": "diagram_center", "color": "blue"}
+Keep annotations clean! DO NOT use "circle" (boxes/ovals clutter the text and diagrams). Use ONLY "underline", "checkmark", and short "note":
+- {"at_progress": 0.25, "type": "checkmark", "target": "diagram", "color": "green"}
 - {"at_progress": 0.55, "type": "underline", "target": "hook", "color": "red"}
-- {"at_progress": 0.65, "type": "note", "target": "hook_below", "color": "green", "text": "seen speed > v_A, v_B"}
+- {"at_progress": 0.65, "type": "note", "target": "hook_below", "color": "green", "text": "Key NCERT concept!"}
 - {"at_progress": 0.28, "type": "underline", "target": "point_0", "color": "red"}
-- {"at_progress": 0.35, "type": "note", "target": "point_0_right", "color": "blue", "text": "v_AB = v_A - v_B"}
-- {"at_progress": 0.52, "type": "circle", "target": "point_1", "color": "red"}
+- {"at_progress": 0.52, "type": "underline", "target": "point_1", "color": "orange"}
 - {"at_progress": 0.58, "type": "note", "target": "point_1_left", "color": "red", "text": "MAIN GOAL"}
-- {"at_progress": 0.64, "type": "note", "target": "point_1_right", "color": "blue", "text": "use u_rel, a_rel, s_rel"}
-- {"at_progress": 0.78, "type": "underline", "target": "point_2", "color": "red"}
-- {"at_progress": 0.84, "type": "note", "target": "point_2_below", "color": "blue", "text": "with: v+u, against: v-u"}
+- {"at_progress": 0.78, "type": "underline", "target": "point_2", "color": "blue"}
 - {"at_progress": 0.45, "type": "underline", "target": "equation", "color": "orange"}
 
 Return ONLY valid JSON:
@@ -588,38 +616,50 @@ Return ONLY valid JSON:
 }`;
 
 async function _callLlmJson({ systemPrompt, userPrompt, maxTokens = 3600 }) {
-  // 1. Prefer Groq if configured
-  if (GROQ_API_KEY) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 32000);
-      const resp = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${GROQ_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: GROQ_MODEL,
-          temperature: 0.25,
-          max_tokens: maxTokens,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      clearTimeout(timer);
-      if (resp.ok) {
-        const data = await resp.json();
-        let raw = String(data.choices?.[0]?.message?.content || '').trim();
-        raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        return JSON.parse(raw);
+  // 1. Prefer Groq if configured (with primary + fallback model)
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqPrimaryModel = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
+  const groqBaseUrl = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+  if (groqKey) {
+    const groqModels = [...new Set([groqPrimaryModel, 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])];
+    for (const modelName of groqModels) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 18000);
+        const resp = await fetch(`${groqBaseUrl}/chat/completions`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: modelName,
+            temperature: 0.25,
+            max_tokens: maxTokens,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
+        });
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = await resp.json();
+          let raw = String(data.choices?.[0]?.message?.content || '').trim();
+          raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const firstBrace = raw.indexOf('{');
+          const lastBrace = raw.lastIndexOf('}');
+          const jsonStr = firstBrace >= 0 && lastBrace > firstBrace ? raw.slice(firstBrace, lastBrace + 1) : raw;
+          return JSON.parse(jsonStr);
+        } else {
+          const errBody = await resp.text().catch(() => '');
+          console.warn(`[NAAI_SLIDE_GROQ_HTTP] ${modelName} -> ${resp.status}: ${errBody.slice(0, 160)}`);
+        }
+      } catch (err) {
+        console.warn(`[NAAI_SLIDE_GROQ_WARN] ${modelName}:`, err.message);
       }
-    } catch (err) {
-      console.warn('[NAAI_SLIDE_GROQ_WARN]', err.message);
     }
   }
 
@@ -700,7 +740,7 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
 
   const slides = rawSlides.map((s, idx) => {
     const num = idx + 1;
-    const points = Array.isArray(s.points)
+    let points = Array.isArray(s.points)
       ? s.points
           .map((p) => {
             if (typeof p === 'string') return { text: p.trim(), tag: '' };
@@ -713,25 +753,153 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       : [];
 
     const annotations = Array.isArray(s.annotations)
-      ? s.annotations.map((a) => ({
-          at_progress: Math.max(0.05, Math.min(0.95, Number(a?.at_progress ?? 0.35))),
-          type: String(a?.type || 'underline'),
-          target: String(a?.target || 'point_0'),
-          color: String(a?.color || 'red'),
-          text: String(a?.text || '').trim(),
-        }))
+      ? s.annotations
+          .map((a) => {
+            const rawType = String(a?.type || 'underline').toLowerCase();
+            const target = String(a?.target || 'point_0');
+            if (rawType === 'circle' && target.includes('diagram')) return null;
+            return {
+              at_progress: Math.max(0.05, Math.min(0.95, Number(a?.at_progress ?? 0.35))),
+              type: rawType === 'circle' ? 'underline' : rawType,
+              target,
+              color: String(a?.color || 'red'),
+              text: String(a?.text || '').trim(),
+            };
+          })
+          .filter(Boolean)
       : [];
+
+    const subjLow = String(rawDeck?.subject || subject || '').toLowerCase();
+    const topicLow = String(topic || '').toLowerCase();
+    let diagramObj = s.diagram && typeof s.diagram === 'object' ? s.diagram : null;
+    let layout = String(s.layout || (idx === 0 ? 'hero_hook' : idx === 1 ? 'learning_goals' : 'concept_diagram'));
+    let equation = String(s.equation || '').trim();
+    const rawNarration = String(s.narration || '').trim();
+
+    // Prevent blank blackboard slides (especially Solving the MCQ) when LLM forgets written steps
+    const isSolvingSlide = layout === 'mcq_solve' || layout === 'worked_example' || /solv/i.test(String(s.title || ''));
+    if (rawNarration && ((idx > 0 && points.length === 0 && !equation && !diagramObj) || (isSolvingSlide && points.length <= 1))) {
+      const derivedSteps = rawNarration
+        .split(/(?<=[.!?])\s+/)
+        .map((sent) => sent.replace(/^[,.\s]+/, '').trim())
+        .filter((sent) => sent.length >= 12 && !/^(hi|hello|good morning|good afternoon|good evening|welcome to my class|did you understand)/i.test(sent))
+        .slice(0, 4);
+      if (derivedSteps.length >= 2) {
+        points = derivedSteps.map((txt, stepIdx) => ({
+          text: isSolvingSlide ? `Step ${stepIdx + 1}: ${txt}` : txt,
+          tag: '',
+        }));
+      } else if (points.length === 0 && rawNarration.length > 10) {
+        points = [{ text: rawNarration.slice(0, 220), tag: '' }];
+      }
+    }
+
+    // Prevent Biology lessons from ever showing Physics vectors, equations, or box-only diagrams where visual art exists
+    if (subjLow === 'biology') {
+      if (layout === 'formula_derivation' || layout === 'worked_example') layout = 'concept_diagram';
+      if (equation && !/5['′]\s*→\s*3['′]/i.test(equation)) equation = '';
+      if (diagramObj && String(diagramObj.type || '').toLowerCase() === 'vector') {
+        diagramObj = null;
+      }
+      const curDType = diagramObj ? String(diagramObj.type || '').toLowerCase() : '';
+      const isTextBoxDiagram = !diagramObj || curDType === 'reaction' || curDType === 'comparison' || curDType === 'flowchart';
+      if (isTextBoxDiagram && (idx === 0 || idx === 2)) {
+        if (topicLow.includes('gel electrophoresis')) {
+          diagramObj = {
+            type: 'gel_electrophoresis',
+            title: 'Agarose Gel Electrophoresis',
+            caption: 'Ethidium bromide + UV light → bright orange DNA bands',
+          };
+        } else if (topicLow.includes('pcr') || topicLow.includes('polymerase chain')) {
+          diagramObj = {
+            type: 'pcr',
+            title: 'Polymerase Chain Reaction (PCR)',
+            caption: 'Denaturation → Annealing → Extension (Taq polymerase)',
+          };
+        } else if (topicLow.includes('pbr322') || topicLow.includes('plasmid') || topicLow.includes('cloning vector')) {
+          diagramObj = {
+            type: 'plasmid_pbr322',
+            title: 'Cloning Vector pBR322',
+            caption: 'Selectable markers: ampᴿ & tetᴿ, ori, rop & restriction sites',
+          };
+        } else if (topicLow.includes('chloroplast')) {
+          diagramObj = {
+            type: 'biology_svg',
+            diagram_id: 'chloroplast_structure',
+            title: 'Structure of Chloroplast',
+            caption: 'Grana (light reaction) & Stroma (Calvin cycle)',
+          };
+        } else if (topicLow.includes('photosynthesis')) {
+          diagramObj = {
+            type: 'biology_svg',
+            diagram_id: 'photosynthesis_light_dark_reaction',
+            title: 'Light & Dark Reactions',
+            caption: 'ATP + NADPH link thylakoid & stroma reactions',
+          };
+        } else if (topicLow.includes('taxonomy') || topicLow.includes('taxonomic')) {
+          diagramObj = {
+            type: 'biology_svg',
+            diagram_id: 'taxonomic_hierarchy',
+            title: 'Taxonomic Hierarchy',
+            caption: 'Kingdom → Phylum → Class → Order → Family → Genus → Species',
+          };
+        }
+      }
+    }
+
+    // General diagram cleanup & normalization for ALL topics/subjects
+    if (diagramObj) {
+      const dType = String(diagramObj.type || '').trim().toLowerCase();
+      if (dType === 'scene') {
+        const shapeAliases = {
+          rectangle: 'rect',
+          box: 'rect',
+          ellipse: 'oval',
+          dot: 'circle',
+          triangle: 'polygon',
+          diamond: 'polygon',
+          hex: 'polygon',
+          hexagon: 'polygon',
+          pentagon: 'polygon',
+          sine: 'wave',
+          sinusoid: 'wave',
+          spline: 'curve',
+          path: 'curve',
+          label: 'text',
+        };
+        const allowedShapes = new Set(['rect', 'well', 'band', 'circle', 'oval', 'polygon', 'arc', 'wave', 'line', 'arrow', 'curve', 'text']);
+        const rawEls = Array.isArray(diagramObj.elements) ? diagramObj.elements : [];
+        const cleanedEls = rawEls
+          .filter((el) => el && typeof el === 'object')
+          .map((el) => {
+            const rawShape = String(el.shape || '').trim().toLowerCase();
+            const shape = shapeAliases[rawShape] || rawShape;
+            return { ...el, shape };
+          })
+          .filter((el) => allowedShapes.has(el.shape));
+        if (cleanedEls.length === 0) {
+          diagramObj = null;
+        } else {
+          diagramObj = { ...diagramObj, type: 'scene', elements: cleanedEls };
+        }
+      } else if (dType === 'flowchart') {
+        const steps = Array.isArray(diagramObj.steps) ? diagramObj.steps.filter(Boolean) : [];
+        if (steps.length === 0) diagramObj = null;
+      } else if (!dType) {
+        diagramObj = null;
+      }
+    }
 
     return {
       slide_number: num,
       total_slides: total,
-      layout: String(s.layout || (idx === 0 ? 'hero_hook' : idx === 1 ? 'learning_goals' : 'concept_diagram')),
+      layout,
       breadcrumb: String(s.breadcrumb || chapter || subject || 'NEET').toUpperCase(),
       title: String(s.title || topic || 'Concept Lesson').trim(),
       hook_question: String(s.hook_question || '').trim(),
       points,
-      equation: String(s.equation || '').trim(),
-      diagram: s.diagram && typeof s.diagram === 'object' ? s.diagram : null,
+      equation,
+      diagram: diagramObj,
       annotations,
       narration: normalizeScientificSpeech(
         String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`
@@ -799,6 +967,83 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
     .trim()
     .slice(0, 260);
   const isRelative1d = topic.toLowerCase().includes('relative motion');
+  const isGel = topic.toLowerCase().includes('gel electrophoresis');
+
+  if (isGel) {
+    return _normalizeSlideDeck(
+      {
+        session_title: 'Gel Electrophoresis',
+        subject: 'Biology',
+        chapter: 'Biotechnology: Principles and Processes',
+        slides: [
+          {
+            slide_number: 1,
+            layout: 'hero_hook',
+            breadcrumb: 'BIOTECHNOLOGY: PRINCIPLES AND PROCESSES',
+            title: 'Gel Electrophoresis',
+            hook_question:
+              'After cutting DNA with restriction enzymes, how do we separate fragments of different sizes?',
+            points: [],
+            diagram: {
+              type: 'gel_electrophoresis',
+              title: 'Agarose Gel Electrophoresis',
+              caption: 'Stained with Ethidium Bromide + UV light → bright orange bands',
+            },
+            annotations: [
+              { at_progress: 0.25, type: 'checkmark', target: 'diagram', color: 'red' },
+              { at_progress: 0.50, type: 'underline', target: 'hook', color: 'red' },
+              { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: 'DNA is negatively charged!' },
+            ],
+            narration: `${greeting} ${wish} Let us begin today's NCERT Biology lesson on Gel Electrophoresis. When restriction enzymes cut DNA, we get fragments of different lengths. Look at the diagram on your blackboard: using an electric field and agarose gel, we separate these DNA fragments strictly by size.`,
+            check_in: { enabled: false },
+          },
+          {
+            slide_number: 2,
+            layout: 'learning_goals',
+            breadcrumb: 'BIOTECHNOLOGY: PRINCIPLES AND PROCESSES',
+            title: 'LEARNING GOAL(S)',
+            points: [
+              { text: 'Understand why negatively charged DNA moves towards the anode (+).' },
+              { text: 'Learn how the agarose gel matrix separates fragments by sieving effect.' },
+              { text: 'Visualise orange DNA bands under UV light and understand elution.' },
+            ],
+            annotations: [
+              { at_progress: 0.25, type: 'underline', target: 'point_0', color: 'red' },
+              { at_progress: 0.50, type: 'circle', target: 'point_1', color: 'red' },
+              { at_progress: 0.58, type: 'note', target: 'point_1_left', color: 'red', text: 'MAIN GOAL' },
+              { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'blue' },
+            ],
+            narration: `We have three NCERT goals in this topic. First, understanding why negatively charged DNA moves towards the positive anode. Second, and this is our main goal, learning how agarose gel acts like a sieve so smaller fragments move farther. Third, staining with ethidium bromide and extracting DNA by elution.`,
+            check_in: { enabled: false },
+          },
+          {
+            slide_number: 3,
+            layout: 'concept_diagram',
+            breadcrumb: 'NCERT MECHANISM & VISUALISATION',
+            title: 'How Separation & Elution Work',
+            points: [
+              { text: 'Agarose is a natural polymer extracted from seaweeds; smaller DNA fragments move farther.' },
+              { text: 'DNA is stained with Ethidium Bromide and exposed to UV light to see bright orange bands.' },
+              { text: 'Cutting out the separated DNA band from the agarose gel is called Elution.' },
+            ],
+            diagram: {
+              type: 'gel_electrophoresis',
+              title: 'Band Separation by Size',
+              caption: 'Smaller fragments travel farthest towards Anode (+)',
+            },
+            annotations: [
+              { at_progress: 0.28, type: 'underline', target: 'point_0', color: 'blue' },
+              { at_progress: 0.55, type: 'underline', target: 'point_1', color: 'orange' },
+              { at_progress: 0.78, type: 'circle', target: 'point_2', color: 'green' },
+            ],
+            narration: `Let us focus on three high-yield NCERT facts. Agarose is a natural polymer extracted from seaweeds, and the smaller the DNA fragment, the farther it moves. Pure DNA cannot be seen in visible light, so we stain it with ethidium bromide and view bright orange bands under UV radiation. Finally, cutting and extracting the DNA band from the gel is called elution. Did you understand this topic clearly?`,
+            check_in: { enabled: true, prompt: 'Did you understand this topic clearly?' },
+          },
+        ],
+      },
+      { topic, subject: 'Biology', chapter: 'Biotechnology: Principles and Processes', mode, studentName }
+    );
+  }
 
   return _normalizeSlideDeck(
     {
@@ -866,7 +1111,11 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               ]
             : [
                 { text: `Understand the core NCERT definition and mechanism of ${topic}.` },
-                { text: `Apply key formulas and rules to solve NEET-level questions.` },
+                {
+                  text: String(subject || '').toLowerCase() === 'biology'
+                    ? `Master NCERT diagrams, key structures, and physiological steps.`
+                    : `Apply key formulas and rules to solve NEET-level questions.`,
+                },
                 { text: `Avoid common negative-marking traps in the exam.` },
               ],
           annotations: isRelative1d
@@ -887,12 +1136,12 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               ],
           narration: isRelative1d
             ? `In this topic, we have three clear learning goals. First, computing the relative velocity of one body with respect to another using v A B equals v A minus v B. Second, and this is our main goal, solving two-body problems using relative equations of motion. Third, finding a swimmer's velocity from the river bank when moving with or against a stream.`
-            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, applying formulas accurately in NEET problems. Third, avoiding common exam traps.`,
+            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, ${String(subject || '').toLowerCase() === 'biology' ? 'understanding all NCERT mechanisms and key structures thoroughly' : 'applying formulas accurately in NEET problems'}. Third, avoiding common exam traps.`,
           check_in: { enabled: false },
         },
         {
           slide_number: 3,
-          layout: 'formula_derivation',
+          layout: isRelative1d ? 'formula_derivation' : String(subject || '').toLowerCase() === 'biology' ? 'concept_diagram' : 'formula_derivation',
           breadcrumb: (chapter || subject || 'NEET').toUpperCase(),
           title: isRelative1d ? 'Relative Velocity Formula & Sign Convention' : `Core Concept: ${topic}`,
           points: isRelative1d
@@ -903,7 +1152,11 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               ]
             : [
                 { text: excerpt || `${topic} builds directly on NCERT fundamentals and links cause to effect cleanly.` },
-                { text: 'Always check units, signs, and boundary conditions before substituting values.' },
+                {
+                  text: String(subject || '').toLowerCase() === 'biology'
+                    ? 'Focus on NCERT keywords, exact sequences, and structural features.'
+                    : 'Always check units, signs, and boundary conditions before substituting values.',
+                },
               ],
           equation: isRelative1d ? 'v_AB = v_A − v_B   and   a_AB = a_A − a_B' : '',
           annotations: [
@@ -912,13 +1165,28 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
           ],
           narration: isRelative1d
             ? `Let us now look at the core formula and sign convention. Always pick one direction as positive first. If two trains move in opposite directions, their speeds add up, which is why the passing train seems so fast! When moving in the same direction, the speeds subtract. Did you understand this topic clearly?`
-            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} Always verify your units and signs before calculating. Did you understand this topic clearly?`,
+            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} ${String(subject || '').toLowerCase() === 'biology' ? 'Pay close attention to every NCERT keyword and biological sequence.' : 'Always verify your units and signs before calculating.'} Did you understand this topic clearly?`,
           check_in: { enabled: true, prompt: 'Did you understand this topic clearly?' },
         },
       ],
     },
     { topic, subject, chapter, mode, studentName }
   );
+}
+
+function _inferNeetSubject(topic = '', explicitSubject = '') {
+  if (explicitSubject && explicitSubject.trim()) return explicitSubject.trim();
+  const t = String(topic || '').toLowerCase();
+  if (/(gel electrophoresis|dna|rna|pcr|plasmid|pbr322|biotech|cloning|restriction|recombinant|cell|mitosis|meiosis|photosynthesis|respiration|nephron|kidney|glomerul|heart|cardiac|blood|hemoglobin|sarcomere|muscle|osteoclast|osteoblast|bone|pth|parathyroid|calcitonin|thyroid|insulin|glucagon|adrenal|pituitary|endocrine|calcium balance|synapse|neuron|genetics|mendel|allele|linkage|transcription|translation|operon|taxonomy|living world|plant|xylem|phloem|stomata|transpiration|animal|ecology|enzyme|hormone|reproduction|embryo|placenta|antibody|immunity|evolution)/.test(t)) {
+    return 'Biology';
+  }
+  if (/(molarity|mole|orbital|quantum|hybridization|vsepr|enthalpy|equilibrium|electrochem|nernst|kinetics|iupac|isomer|alkane|alkene|phenol|aldehyde|ketone|amine|haloalkane|coordination|periodic|acid|base|ph|buffer|redox|titration|reagent)/.test(t)) {
+    return 'Chemistry';
+  }
+  if (/(velocity|acceleration|motion|projectile|newton|friction|pulley|work|energy|rotational|torque|gravitation|thermodynamics|shm|wave|electrostatic|capacitor|current|kirchhoff|magnetic|faraday|optics|lens|prism|photoelectric|semiconductor|logic gate)/.test(t)) {
+    return 'Physics';
+  }
+  return '';
 }
 
 async function generateInteractiveSlideDeck(pool, {
@@ -933,10 +1201,22 @@ async function generateInteractiveSlideDeck(pool, {
 }) {
   await ensureSessionTables(pool);
   const effectiveQuery = question || topic;
-  const chunks = await hybridRetrieve(pool, {
+  const inferredSubject = _inferNeetSubject(effectiveQuery, subject);
+
+  let rawChunks = await hybridRetrieve(pool, {
     question: effectiveQuery,
     includeUnpublished: false,
     limit: 5,
+  });
+
+  // Strictly filter out unrelated / low-score chunks from other subjects or chapters
+  const chunks = rawChunks.filter((c) => {
+    const scoreOk = (c.combined_score || 0) >= 0.45;
+    if (!scoreOk) return false;
+    if (inferredSubject && c.subject_name) {
+      return c.subject_name.toLowerCase() === inferredSubject.toLowerCase();
+    }
+    return true;
   });
 
   const contextText = chunks
@@ -946,17 +1226,20 @@ async function generateInteractiveSlideDeck(pool, {
 
   const firstName = String(studentName || 'Student').trim().split(/\s+/)[0] || 'Student';
   const { greeting, wish } = _buildTimeGreetingAndWish(firstName, localHour);
-  const slideCountGuide = mode === 'doubt' ? '4 to 5 crisp slides' : '6 to 7 progressive slides';
+  const slideCountGuide = mode === 'doubt' ? '4 to 5 crisp slides' : '5 to 6 progressive slides';
 
   const userPrompt = [
     `Student First Name: ${firstName}`,
     `Teaching Mode: ${mode === 'doubt' ? 'Doubt Solving' : 'Interactive Lesson Session'}`,
     `Voice Language: Strictly Indian English ONLY (NO Hindi or Hinglish words)`,
-    subject ? `Subject: ${subject}` : '',
+    inferredSubject ? `Subject: ${inferredSubject}` : '',
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
-    `Generate ${slideCountGuide} following the exact layout & timed pen annotation format. Start Slide 1 narration with: "${greeting} ${wish} Let us begin today's lesson..."`,
+    inferredSubject.toLowerCase() === 'biology'
+      ? 'STRICT BIOLOGY RULE: Zero numerical calculation problems, zero arithmetic word problems, zero math equations. Use pure NCERT conceptual/structural/diagrammatic teaching and purely conceptual NEET MCQs ONLY. Do not exceed 3 steps in a vertical flowchart unless drawn horizontally via "scene".'
+      : '',
+    `Generate ${slideCountGuide} following the exact subject rules and include a real visual diagram on Slide 1 and Slide 3. Start Slide 1 narration with: "${greeting} ${wish} Let us begin today's lesson..."`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -965,12 +1248,12 @@ async function generateInteractiveSlideDeck(pool, {
     const raw = await _callLlmJson({
       systemPrompt: SLIDE_DECK_SYSTEM_PROMPT,
       userPrompt,
-      maxTokens: 3800,
+      maxTokens: 3200,
     });
     if (raw && Array.isArray(raw.slides) && raw.slides.length >= 2) {
       const deck = _normalizeSlideDeck(raw, {
         topic: topic || effectiveQuery.slice(0, 80),
-        subject: subject || chunks[0]?.subject_name || 'NEET',
+        subject: inferredSubject || chunks[0]?.subject_name || 'NEET',
         chapter: chapter || chunks[0]?.chapter_name || '',
         mode,
         studentName: firstName,
@@ -984,7 +1267,7 @@ async function generateInteractiveSlideDeck(pool, {
   return {
     deck: _buildDeterministicFallbackDeck({
       topic: topic || effectiveQuery.slice(0, 80),
-      subject: subject || chunks[0]?.subject_name || 'NEET',
+      subject: inferredSubject || chunks[0]?.subject_name || 'NEET',
       chapter: chapter || chunks[0]?.chapter_name || '',
       mode,
       studentName: firstName,

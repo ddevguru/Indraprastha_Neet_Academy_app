@@ -180,19 +180,7 @@ class _PenStrokesPainter extends CustomPainter {
           break;
 
         case 'circle':
-          if (ann.target.contains('diagram_center')) {
-            final c = rect.center;
-            path = Path()
-              ..addOval(Rect.fromCenter(center: c, width: 48, height: 34));
-          } else {
-            final padded = Rect.fromLTRB(
-              rect.left - 4,
-              rect.top - 3,
-              math.min(size.width - 14, rect.right + 4),
-              rect.bottom + 3,
-            );
-            path = Path()..addRRect(RRect.fromRectAndRadius(padded, const Radius.circular(18)));
-          }
+          // Disabled per user feedback: avoid intrusive ovals/boxes over questions and diagrams.
           break;
 
         case 'checkmark':

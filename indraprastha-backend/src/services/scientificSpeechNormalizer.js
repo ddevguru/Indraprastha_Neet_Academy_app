@@ -231,7 +231,9 @@ function normalizeScientificSpeech(rawText) {
   s = s
     .replace(/[*_`#]/g, ' ')
     .replace(/\|/g, ', ')
-    .replace(/\u2011|\u2013|\u2014/g, '-');
+    .replace(/\s[\u2013\u2014]\s/g, ', ')
+    .replace(/[\u2013\u2014]/g, ', ')
+    .replace(/\u2011/g, '-');
 
   s = s.replace(/\(([a-dA-D])\)/g, (_, l) => `Option ${l.toUpperCase()}, `);
 
@@ -314,7 +316,8 @@ function normalizeScientificSpeech(rawText) {
     .replace(/ε/g, ' epsilon ')
     .replace(/η/g, ' eta ')
     .replace(/−/g, ' minus ')
-    .replace(/\s-\s/g, ' minus ');
+    .replace(/(\d|[a-zA-Z])\s+-\s+(?=\d|[a-zA-Z](?:\s|$|[.,;)=]))/g, '$1 minus ')
+    .replace(/\s-\s+(?=[a-z]{2,})/g, ', ');
 
   return s.replace(/\s+/g, ' ').trim();
 }

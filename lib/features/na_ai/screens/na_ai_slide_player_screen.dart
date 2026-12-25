@@ -340,6 +340,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     await _stopAudio();
     if (!mounted || gen != _playGen) return;
 
+    _targetRects = {};
     setState(() {
       if (overrideSlide == null) {
         _clarificationSlide = null;
@@ -523,6 +524,8 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
 
   Future<void> _togglePlayPause() async {
     if (_isPlaying) {
+      _fallbackTimer?.cancel();
+      _progressTimer?.cancel();
       setState(() => _isPlaying = false);
       try {
         await _audioCtrl?.pause();
@@ -530,14 +533,14 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         _ttsSpeaking = false;
       } catch (_) {}
     } else {
-      if (_audioProgress >= 0.98 || _audioCtrl == null) {
-        _playSlide(_slideIndex, overrideSlide: _clarificationSlide);
-        return;
+      if (_audioCtrl != null && _audioProgress < 0.98) {
+        setState(() => _isPlaying = true);
+        try {
+          await _audioCtrl?.play();
+          return;
+        } catch (_) {}
       }
-      setState(() => _isPlaying = true);
-      try {
-        await _audioCtrl?.play();
-      } catch (_) {}
+      _playSlide(_slideIndex, overrideSlide: _clarificationSlide);
     }
   }
 
@@ -965,7 +968,12 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.close_rounded, color: Colors.white60),
-                              onPressed: () => setState(() => _showDoubtBox = false),
+                              onPressed: () {
+                                setState(() => _showDoubtBox = false);
+                                if (!_isPlaying && !_showCheckIn) {
+                                  _playSlide(_slideIndex, overrideSlide: _clarificationSlide);
+                                }
+                              },
                             ),
                           ],
                         ),
@@ -1004,12 +1012,6 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                               IconButton(
                                 icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
                                 onPressed: _goNextSlide,
-                              ),
-                              const SizedBox(width: 6),
-                              TextButton.icon(
-                                onPressed: () => setState(() => _showDoubtBox = true),
-                                icon: const Icon(Icons.question_answer_rounded, color: Color(0xFFFFA66B), size: 17),
-                                label: const Text('Ask Doubt', style: TextStyle(color: Colors.white, fontSize: 12)),
                               ),
                             ],
                           ),
@@ -1193,6 +1195,19 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
 
   Widget _buildSlideBody(NaAiSlide slide) {
     final hasDiagram = slide.diagram != null;
+    final displayPoints = (slide.points.isEmpty &&
+            slide.layout != 'hero_hook' &&
+            slide.equation.isEmpty &&
+            slide.diagram == null &&
+            slide.narration.trim().isNotEmpty)
+        ? slide.narration
+            .split(RegExp(r'(?<=[.!?])\s+'))
+            .map((e) => e.trim())
+            .where((e) => e.length >= 10)
+            .take(4)
+            .map((e) => NaAiSlidePoint(text: e))
+            .toList()
+        : slide.points;
 
     if (slide.layout == 'hero_hook') {
       return Row(
@@ -1247,14 +1262,25 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
           if (hasDiagram)
             Expanded(
               flex: 5,
-              child: Container(
-                key: _targetKeys['diagram'],
-                child: Stack(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Align(
                   alignment: Alignment.center,
-                  children: [
-                    NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
-                    SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
-                  ],
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      child: Container(
+                        key: _targetKeys['diagram'],
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
+                            SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1268,7 +1294,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         Expanded(
           flex: hasDiagram ? 6 : 10,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.only(right: 140, bottom: 36),
+            padding: EdgeInsets.only(right: hasDiagram ? 20 : 140, bottom: 36),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1295,30 +1321,30 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                   ),
                   const SizedBox(height: 14),
                 ],
-                for (int i = 0; i < slide.points.length; i++)
+                for (int i = 0; i < displayPoints.length; i++)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 18),
+                    padding: EdgeInsets.only(bottom: displayPoints.length >= 4 ? 10 : 16),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          width: 14,
-                          height: 14,
-                          margin: const EdgeInsets.only(top: 4, right: 16),
+                          width: 13,
+                          height: 13,
+                          margin: const EdgeInsets.only(top: 4, right: 14),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFF5A00),
                             borderRadius: BorderRadius.circular(3.5),
                           ),
                         ),
-                        Expanded(
+                        Flexible(
                           child: Text(
-                            slide.points[i].text,
+                            displayPoints[i].text,
                             key: i < 4 ? _targetKeys['point_$i'] : null,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 14.5,
+                              fontSize: displayPoints.length >= 4 ? 13.5 : 14.5,
                               fontWeight: FontWeight.w500,
-                              height: 1.48,
+                              height: displayPoints.length >= 4 ? 1.35 : 1.45,
                             ),
                           ),
                         ),
@@ -1351,16 +1377,28 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         if (hasDiagram)
           Expanded(
             flex: 4,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Container(
-                key: _targetKeys['diagram'],
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
-                    SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
-                  ],
+            child: LayoutBuilder(
+              builder: (context, constraints) => Align(
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      child: Container(
+                        key: _targetKeys['diagram'],
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            NaAiSlideDiagram(diagram: slide.diagram!, darkBoard: true),
+                            SizedBox(key: _targetKeys['diagram_center'], width: 32, height: 32),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

@@ -357,7 +357,13 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
         : extractedQuestion;
     }
 
-    const effectiveTopic = String(topic || effectiveQuestion).trim();
+    let effectiveTopic = String(topic || '').trim();
+    if ((!effectiveTopic || effectiveTopic === 'Photo Doubt Solution') && extractedQuestion) {
+      effectiveTopic = extractedQuestion.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 120);
+    }
+    if (!effectiveTopic) {
+      effectiveTopic = effectiveQuestion;
+    }
     if (!effectiveTopic) {
       return res.status(400).json({ error: 'Topic, question, or image is required' });
     }

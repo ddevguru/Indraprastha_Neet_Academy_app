@@ -2134,74 +2134,135 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   const dataUrl = `data:${mimeType};base64,${cleanB64}`;
 
   const promptText = [
-    'Transcribe the NEET question, all MCQ options (a)/(b)/(c)/(d) or (1)/(2)/(3)/(4), chemical structures, formulas, or diagram details shown in this image accurately as clean plain text.',
+    'Transcribe the exact NEET question and all MCQ options (A)/(B)/(C)/(D) or (1)/(2)/(3)/(4) from this image.',
+    'CRITICAL FOR ORGANIC CHEMISTRY & DIAGRAMS:',
+    '- If the image contains organic chemistry structures (benzene rings, cyclic rings, functional groups, double/triple bonds, wedges/dashes, stereochemistry, reaction arrows with reagents), write their exact IUPAC names, molecular formulas, substituents/positions, and full reaction scheme in clear plain text (Unicode subscripts/superscripts).',
+    '- If the image contains a Biology/Physics diagram (circuit, lens, vector, graph, anatomical/cellular/plasmid diagram), describe all labels, values, connections, and directions accurately so it can be solved step by step.',
     userPrompt ? `Student note: ${userPrompt}` : '',
-    'Return ONLY the extracted question text (and brief description of any diagram/structure in the image so it can be solved accurately).',
+    'Return ONLY the complete question text plus structural/diagram description.',
   ]
     .filter(Boolean)
     .join('\n');
 
-  // 1. Try Groq Vision (meta-llama/llama-4-scout-17b-16e-instruct)
-  if (GROQ_API_KEY) {
+  const providerErrors = [];
+
+  // 1. Try Google Gemini Vision (best for organic structures & scientific diagrams)
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
+  if (geminiKey) {
+    const geminiModel = (process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim();
     try {
-      const resp = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${GROQ_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct',
-          temperature: 0.1,
-          max_tokens: 900,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: promptText },
-                { type: 'image_url', image_url: { url: dataUrl } },
-              ],
-            },
-          ],
-        }),
-      });
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: promptText },
+                  { inline_data: { mime_type: mimeType || 'image/jpeg', data: cleanB64 } },
+                ],
+              },
+            ],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 1200 },
+          }),
+        }
+      );
       if (resp.ok) {
         const data = await resp.json();
-        const extracted = String(data.choices?.[0]?.message?.content || '').trim();
+        const extracted = String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
         if (extracted) return extracted;
       } else {
-        const errTxt = await resp.text();
-        console.warn('[NAAI_GROQ_VISION_WARN]', resp.status, errTxt.slice(0, 200));
+        const errTxt = await resp.text().catch(() => '');
+        console.warn('[NAAI_GEMINI_VISION_WARN]', resp.status, errTxt.slice(0, 200));
+        providerErrors.push(`Gemini(${resp.status})`);
       }
     } catch (err) {
-      console.warn('[NAAI_GROQ_VISION_ERR]', err.message);
+      console.warn('[NAAI_GEMINI_VISION_ERR]', err.message);
+      providerErrors.push(`Gemini(${err.message})`);
     }
   }
 
-  // 2. Fallback to OpenAI Vision (gpt-4o-mini) if configured
-  const openAiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
-  if (openAiKey) {
-    const OpenAI = require('openai');
-    const client = new OpenAI({ apiKey: openAiKey });
-    const resp = await client.chat.completions.create({
-      model: 'gpt-4o-mini',
-      temperature: 0.1,
-      max_tokens: 900,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: promptText },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
-      ],
-    });
-    const extracted = String(resp.choices?.[0]?.message?.content || '').trim();
-    if (extracted) return extracted;
+  // 2. Try Groq Vision models (Llama 4 Scout / Maverick if enabled on org)
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqBaseUrl = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+  if (groqKey) {
+    const visionModels = [
+      ...(process.env.GROQ_VISION_MODEL ? [process.env.GROQ_VISION_MODEL.trim()] : []),
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'meta-llama/llama-4-maverick-17b-128e-instruct',
+    ];
+    for (const vModel of [...new Set(visionModels)]) {
+      try {
+        const resp = await fetch(`${groqBaseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: vModel,
+            temperature: 0.1,
+            max_tokens: 1000,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: promptText },
+                  { type: 'image_url', image_url: { url: dataUrl } },
+                ],
+              },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const extracted = String(data.choices?.[0]?.message?.content || '').trim();
+          if (extracted) return extracted;
+        } else {
+          const errTxt = await resp.text().catch(() => '');
+          console.warn('[NAAI_GROQ_VISION_WARN]', vModel, resp.status, errTxt.slice(0, 180));
+          providerErrors.push(`Groq(${vModel}:${resp.status})`);
+        }
+      } catch (err) {
+        console.warn('[NAAI_GROQ_VISION_ERR]', vModel, err.message);
+        providerErrors.push(`Groq(${vModel}:${err.message})`);
+      }
+    }
   }
 
-  throw new Error('Could not read the question from the image. Please configure GROQ_API_KEY or OPENAI_API_KEY.');
+  // 3. Fallback to OpenAI Vision (gpt-4o-mini) if configured
+  const openAiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
+  if (openAiKey) {
+    try {
+      const OpenAI = require('openai');
+      const client = new OpenAI({ apiKey: openAiKey, timeout: 20000 });
+      const resp = await client.chat.completions.create({
+        model: 'gpt-4o-mini',
+        temperature: 0.1,
+        max_tokens: 1000,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: promptText },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+      });
+      const extracted = String(resp.choices?.[0]?.message?.content || '').trim();
+      if (extracted) return extracted;
+    } catch (err) {
+      console.warn('[NAAI_OPENAI_VISION_WARN]', err.message);
+      providerErrors.push(`OpenAI(${err.status || err.message})`);
+    }
+  }
+
+  throw new Error(
+    `Could not recognise photo/diagram (${providerErrors.join(', ') || 'no Vision API enabled'}). Add GEMINI_API_KEY, enable Llama-4 Vision in Groq, or top up OpenAI credits.`
+  );
 }
 
 async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voice.m4a' }) {

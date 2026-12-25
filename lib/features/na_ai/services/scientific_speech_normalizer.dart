@@ -80,8 +80,10 @@ class ScientificSpeechNormalizer {
         .replaceAll(RegExp(r'[*_`#]'), ' ')
         .replaceAll('|', ', ')
         .replaceAll('‑', '-')
-        .replaceAll('–', '-')
-        .replaceAll('—', '-');
+        .replaceAll(' – ', ', ')
+        .replaceAll(' — ', ', ')
+        .replaceAll('–', ', ')
+        .replaceAll('—', ', ');
 
     // Options
     s = s.replaceAllMapped(
@@ -329,7 +331,11 @@ class ScientificSpeechNormalizer {
         .replaceAll('ε', ' epsilon ')
         .replaceAll('η', ' eta ')
         .replaceAll('−', ' minus ')
-        .replaceAll(' - ', ' minus ');
+        .replaceAllMapped(
+          RegExp(r'(\d|[a-zA-Z])\s+-\s+(?=\d|[a-zA-Z](?:\s|$|[.,;)=]))'),
+          (m) => '${m[1]} minus ',
+        )
+        .replaceAll(RegExp(r'\s-\s+(?=[a-z]{2,})'), ', ');
 
     return s.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
