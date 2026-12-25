@@ -534,11 +534,11 @@ CRITICAL VOICE & LANGUAGE RULES:
 SLIDE ARCHITECTURE (generate 6-7 slides for an AI Session, or 4-5 slides for an AI Doubt):
 Each slide MUST follow one of these layouts:
 - "hero_hook" (Slide 1): Title + chapter breadcrumb + intriguing real-world/exam hook question + schematic diagram card + timed pen annotations!
-- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, timed pen underlines/circles + "MAIN GOAL" pointer + handwritten formula notes beside points, and check_in=true ("Did you understand this clearly?").
-- "concept_diagram" (Slide 3-4): Clear conceptual breakdown + visual vector/process/reaction/biology diagram + timed pen annotations.
-- "formula_derivation" (Slide 4-5): Core formula/mechanism/rules + step-by-step derivation + highlighted equation box + timed pen annotations.
-- "worked_example" or "mcq_solve": Realistic NEET numerical or MCQ solved step by step, plus common NEET exam trap, and check_in=true.
-- "summary_check" (Last Slide): 3 ultra-crisp NEET takeaways + 1 quick self-check question + check_in=true.
+- "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, timed pen underlines/circles + "MAIN GOAL" pointer + handwritten formula notes beside points, check_in=false.
+- "concept_diagram" (Slide 3-4): Clear conceptual breakdown + visual vector/process/reaction/biology diagram + timed pen annotations, check_in=false.
+- "formula_derivation" (Slide 4-5): Core formula/mechanism/rules + step-by-step derivation + highlighted equation box + timed pen annotations, check_in=false.
+- "worked_example" or "mcq_solve": Realistic NEET numerical or MCQ solved step by step, plus common NEET exam trap, check_in=false.
+- "summary_check" (Last Slide ONLY): 3 ultra-crisp NEET takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide, never on earlier slides.
 
 DIAGRAM TYPES YOU CAN SPECIFY IN "diagram":
 - "motion_1d": {"type":"motion_1d","title":"How fast does it rush past?","caption":"What do you notice?","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
@@ -737,8 +737,10 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
         String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`
       ),
       check_in: {
-        enabled: Boolean(s.check_in?.enabled ?? (idx === 1 || idx === total - 1)),
-        prompt: String(s.check_in?.prompt || 'Did you understand this clearly?'),
+        enabled: idx === total - 1,
+        prompt: idx === total - 1
+            ? String(s.check_in?.prompt || 'Did you understand this topic clearly?')
+            : '',
       },
     };
   });
@@ -884,9 +886,9 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
                 { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'red' },
               ],
           narration: isRelative1d
-            ? `In this topic, we have three clear learning goals. First, computing the relative velocity of one body with respect to another using v A B equals v A minus v B. Second, and this is our main goal, solving two-body problems using relative equations of motion. Third, finding a swimmer's velocity from the river bank when moving with or against a stream. Did you understand this clearly?`
-            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, applying formulas accurately in NEET problems. Third, avoiding common exam traps. Did you understand this clearly?`,
-          check_in: { enabled: true, prompt: 'Did you understand this clearly?' },
+            ? `In this topic, we have three clear learning goals. First, computing the relative velocity of one body with respect to another using v A B equals v A minus v B. Second, and this is our main goal, solving two-body problems using relative equations of motion. Third, finding a swimmer's velocity from the river bank when moving with or against a stream.`
+            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, applying formulas accurately in NEET problems. Third, avoiding common exam traps.`,
+          check_in: { enabled: false },
         },
         {
           slide_number: 3,
@@ -909,9 +911,9 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
             { at_progress: 0.65, type: 'underline', target: isRelative1d ? 'equation' : 'point_1', color: 'orange' },
           ],
           narration: isRelative1d
-            ? `Let us now look at the core formula and sign convention. Always pick one direction as positive first. If two trains move in opposite directions, their speeds add up, which is why the passing train seems so fast! When moving in the same direction, the speeds subtract. Did you understand this clearly?`
-            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} Always verify your units and signs before calculating. Did you understand this clearly?`,
-          check_in: { enabled: true, prompt: 'Did you understand this clearly?' },
+            ? `Let us now look at the core formula and sign convention. Always pick one direction as positive first. If two trains move in opposite directions, their speeds add up, which is why the passing train seems so fast! When moving in the same direction, the speeds subtract. Did you understand this topic clearly?`
+            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} Always verify your units and signs before calculating. Did you understand this topic clearly?`,
+          check_in: { enabled: true, prompt: 'Did you understand this topic clearly?' },
         },
       ],
     },

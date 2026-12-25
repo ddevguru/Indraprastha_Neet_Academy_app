@@ -490,16 +490,17 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
 
   void _onSlideNarrationComplete(int gen, NaAiSlide slide) {
     if (!mounted || gen != _playGen) return;
+    final isLastSlide =
+        _clarificationSlide != null || _deck == null || _slideIndex >= _deck!.slides.length - 1;
+
     setState(() {
       _audioProgress = 1.0;
       _isPlaying = false;
-      if (slide.checkIn.enabled) {
-        _showCheckIn = true;
-      }
+      _showCheckIn = isLastSlide;
     });
 
-    if (!slide.checkIn.enabled && _deck != null && _slideIndex + 1 < _deck!.slides.length) {
-      Future.delayed(const Duration(milliseconds: 1100), () {
+    if (!isLastSlide && _deck != null && _slideIndex + 1 < _deck!.slides.length) {
+      Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted && gen == _playGen && !_showDoubtBox) {
           _playSlide(_slideIndex + 1);
         }
