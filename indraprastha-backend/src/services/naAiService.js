@@ -2268,29 +2268,71 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
 async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voice.m4a' }) {
   if (!buffer || buffer.length === 0) throw new Error('Audio buffer is empty');
 
-  if (GROQ_API_KEY) {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqBaseUrl = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+  let transcript = '';
+
+  if (groqKey) {
     const form = new FormData();
     const blob = new Blob([buffer], { type: mimeType });
     form.append('file', blob, filename);
     form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
     form.append('language', 'en');
-    form.append('prompt', 'NEET Biology, Chemistry, Physics, NCERT, IUPAC nomenclature, organic chemistry, cell biology');
+    form.append('prompt', 'NEET Biology, Chemistry, Physics, NCERT, IUPAC nomenclature, transcribe in Roman Hinglish or English');
 
-    const resp = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+    const resp = await fetch(`${groqBaseUrl}/audio/transcriptions`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${GROQ_API_KEY}`,
+        Authorization: `Bearer ${groqKey}`,
       },
       body: form,
     });
 
     if (resp.ok) {
       const data = await resp.json();
-      return String(data.text || '').trim();
+      transcript = String(data.text || '').trim();
+    } else {
+      const errTxt = await resp.text();
+      console.warn('[NAAI_GROQ_WHISPER_WARN]', resp.status, errTxt.slice(0, 160));
     }
-    const errTxt = await resp.text();
-    console.warn('[NAAI_GROQ_WHISPER_WARN]', resp.status, errTxt.slice(0, 160));
   }
+
+  // Convert Devanagari transcript to clean Roman Hinglish/English for question input
+  if (transcript && /[\u0900-\u097F]/.test(transcript) && groqKey) {
+    for (const mName of [...new Set([process.env.GROQ_MODEL || 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])]) {
+      try {
+        const tResp = await fetch(`${groqBaseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: mName,
+            temperature: 0.1,
+            max_tokens: 300,
+            messages: [
+              {
+                role: 'system',
+                content: 'Transliterate the spoken Hindi/Hinglish text directly into Roman script Hinglish/English (no Devanagari). Output ONLY the converted text.',
+              },
+              { role: 'user', content: transcript },
+            ],
+          }),
+        });
+        if (tResp.ok) {
+          const td = await tResp.json();
+          const roman = String(td.choices?.[0]?.message?.content || '').trim();
+          if (roman && !/[\u0900-\u097F]/.test(roman)) {
+            transcript = roman;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (transcript) return transcript;
 
   const openAiKey = (process.env.OPENAI_API_KEY || process.env.CHATGPT_API_KEY || '').trim();
   if (!openAiKey) {

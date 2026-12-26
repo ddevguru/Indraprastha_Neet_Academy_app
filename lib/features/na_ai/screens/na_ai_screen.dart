@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../auth/bloc/auth_bloc.dart';
 import '../models/na_ai_models.dart';
@@ -26,6 +29,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
   final _sessionSearchCtrl = TextEditingController();
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
+  final _speech = SpeechToText();
 
   // 0: Doubt, 1: Session (Course tab removed per user request)
   int _activeTab = 1;
@@ -33,7 +37,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
   bool _loadingInit = true;
   bool _loadingSearch = false;
   bool _recording = false;
+  bool _listeningNativeSpeech = false;
   bool _transcribing = false;
+  bool _extractingPhotoText = false;
+  String? _statusHint;
   String? _error;
 
   File? _selectedImage;
@@ -52,6 +59,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _speech.stop();
     _recorder.dispose();
     _doubtCtrl.dispose();
     _sessionSearchCtrl.dispose();
@@ -192,6 +200,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
     setState(() {
       _selectedImage = null;
       _selectedImageMime = null;
+      _statusHint = null;
     });
 
     await _launchSessionPlayer(
@@ -207,8 +216,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
     try {
       final picked = await _picker.pickImage(
         source: source,
-        imageQuality: 82,
-        maxWidth: 1400,
+        imageQuality: 90,
+        maxWidth: 1600,
       );
       if (picked == null) return;
       final lower = picked.path.toLowerCase();
@@ -219,15 +228,100 @@ class _NaAiScreenState extends State<NaAiScreen> {
               : 'image/jpeg';
       if (!mounted) return;
       setState(() {
-        _selectedImage = File(picked.path);
-        _selectedImageMime = mime;
+        _extractingPhotoText = true;
+        _error = null;
+        _statusHint = 'Reading question text from photo...';
       });
+
+      String ocrText = '';
+      final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+      try {
+        final recognized = await recognizer.processImage(InputImage.fromFilePath(picked.path));
+        ocrText = recognized.text
+            .split('\n')
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .join(' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+      } catch (_) {
+      } finally {
+        await recognizer.close();
+      }
+
+      if (!mounted) return;
+      if (ocrText.length >= 8) {
+        final existing = _doubtCtrl.text.trim();
+        _doubtCtrl.text = existing.isEmpty ? ocrText : '$existing\n$ocrText';
+        _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
+        setState(() {
+          _extractingPhotoText = false;
+          _selectedImage = null;
+          _selectedImageMime = null;
+          _statusHint = 'Photo converted to text. Check & tap Send!';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo converted to question text! Review or tap Solve Live.')),
+        );
+      } else {
+        setState(() {
+          _extractingPhotoText = false;
+          _selectedImage = File(picked.path);
+          _selectedImageMime = mime;
+          _statusHint = 'Could not detect clear printed text — retake sharper photo or type details above.';
+        });
+      }
     } catch (e) {
       if (mounted) {
+        setState(() {
+          _extractingPhotoText = false;
+          _statusHint = null;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not pick image: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _pickAudioFile() async {
+    if (_transcribing) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['mp3', 'm4a', 'wav', 'ogg', 'aac', 'webm'],
+      );
+      final path = result?.files.single.path;
+      if (path == null || path.isEmpty || !mounted) return;
+      setState(() {
+        _transcribing = true;
+        _error = null;
+        _statusHint = 'Converting audio to question text...';
+      });
+      final text = await _repo.transcribeAudio(path);
+      if (!mounted) return;
+      if (text.isNotEmpty) {
+        final existing = _doubtCtrl.text.trim();
+        _doubtCtrl.text = existing.isEmpty ? text : '$existing $text';
+        _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
+        setState(() {
+          _transcribing = false;
+          _statusHint = 'Audio converted to text. Review & tap Send!';
+        });
+      } else {
+        setState(() {
+          _transcribing = false;
+          _statusHint = null;
+          _error = 'Could not detect speech in audio file.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _transcribing = false;
+        _statusHint = null;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
@@ -261,6 +355,21 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   Future<void> _toggleVoiceRecording() async {
     if (_transcribing) return;
+
+    if (_recording && _listeningNativeSpeech) {
+      await _speech.stop();
+      if (!mounted) return;
+      setState(() {
+        _recording = false;
+        _listeningNativeSpeech = false;
+        _statusHint = _doubtCtrl.text.trim().isNotEmpty ? 'Voice converted to text. Tap Send!' : null;
+      });
+      if (_activeTab == 1 && _sessionSearchCtrl.text.trim().isNotEmpty) {
+        _onSearchSessionsChanged(_sessionSearchCtrl.text.trim());
+      }
+      return;
+    }
+
     if (_recording) {
       try {
         final path = await _recorder.stop();
@@ -274,8 +383,10 @@ class _NaAiScreenState extends State<NaAiScreen> {
         setState(() => _transcribing = false);
         if (text.isNotEmpty) {
           if (_activeTab == 0) {
-            _doubtCtrl.text = text;
-            await _submitDoubt(text);
+            final existing = _doubtCtrl.text.trim();
+            _doubtCtrl.text = existing.isEmpty ? text : '$existing $text';
+            _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
+            setState(() => _statusHint = 'Voice converted to text. Review & tap Send!');
           } else {
             _sessionSearchCtrl.text = text;
             _onSearchSessionsChanged(text);
@@ -292,6 +403,57 @@ class _NaAiScreenState extends State<NaAiScreen> {
       return;
     }
 
+    // Try fast on-device SpeechToText first (no server/Groq dependency)
+    try {
+      final avail = await _speech.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted && _listeningNativeSpeech) {
+            setState(() {
+              _recording = false;
+              _listeningNativeSpeech = false;
+            });
+          }
+        },
+        onError: (_) {
+          if (mounted && _listeningNativeSpeech) {
+            setState(() {
+              _recording = false;
+              _listeningNativeSpeech = false;
+            });
+          }
+        },
+      );
+      if (avail) {
+        if (!mounted) return;
+        setState(() {
+          _recording = true;
+          _listeningNativeSpeech = true;
+          _error = null;
+          _statusHint = 'Listening... Speak your question clearly';
+        });
+        await _speech.listen(
+          localeId: 'en_IN',
+          listenFor: const Duration(seconds: 45),
+          pauseFor: const Duration(seconds: 4),
+          onResult: (res) {
+            if (!mounted) return;
+            final words = res.recognizedWords.trim();
+            if (words.isEmpty) return;
+            if (_activeTab == 0) {
+              _doubtCtrl.text = words;
+              _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: words.length));
+              setState(() {});
+            } else {
+              _sessionSearchCtrl.text = words;
+              _onSearchSessionsChanged(words);
+            }
+          },
+        );
+        return;
+      }
+    } catch (_) {}
+
+    // Fallback to mic recording + backend Whisper transcription
     final ok = await _recorder.hasPermission();
     if (!ok) {
       if (mounted) {
@@ -307,7 +469,13 @@ class _NaAiScreenState extends State<NaAiScreen> {
       const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 16000),
       path: filePath,
     );
-    if (mounted) setState(() => _recording = true);
+    if (mounted) {
+      setState(() {
+        _recording = true;
+        _listeningNativeSpeech = false;
+        _error = null;
+      });
+    }
   }
 
   Future<void> _openHistoryItem(NaAiConversationSummary summary) async {
@@ -699,7 +867,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
             ),
             child: Column(
               children: [
-                if (_recording || _transcribing)
+                if (_recording || _transcribing || _extractingPhotoText || _statusHint != null)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 10),
@@ -711,7 +879,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
                     child: Row(
                       children: [
                         Icon(
-                          _recording ? Icons.graphic_eq_rounded : Icons.hourglass_top_rounded,
+                          _recording ? Icons.graphic_eq_rounded : Icons.text_snippet_outlined,
                           color: _recording ? Colors.redAccent : const Color(0xFFFF7A2F),
                           size: 18,
                         ),
@@ -719,8 +887,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
                         Expanded(
                           child: Text(
                             _recording
-                                ? 'Listening... Tap Speak again to ask'
-                                : 'Transcribing your voice...',
+                                ? 'Listening... Tap Stop when done'
+                                : _extractingPhotoText
+                                    ? 'Converting photo to question text...'
+                                    : _transcribing
+                                        ? 'Converting audio to question text...'
+                                        : (_statusHint ?? ''),
                             style: TextStyle(
                               color: _recording ? Colors.redAccent : const Color(0xFFFF7A2F),
                               fontSize: 12.5,
@@ -816,19 +988,33 @@ class _NaAiScreenState extends State<NaAiScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     OutlinedButton.icon(
                       onPressed: _showImagePickerSheet,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00),
                         side: BorderSide(color: isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                      label: const Text('Photo', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                      label: const Text('Photo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                     ),
-                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _pickAudioFile,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: isDark ? const Color(0xFFFF8A3D) : const Color(0xFFFF5A00),
+                        side: BorderSide(color: isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.audio_file_outlined, size: 17),
+                      label: const Text('Audio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
                     OutlinedButton.icon(
                       onPressed: _toggleVoiceRecording,
                       style: OutlinedButton.styleFrom(
@@ -840,12 +1026,12 @@ class _NaAiScreenState extends State<NaAiScreen> {
                               ? Colors.redAccent
                               : (isDark ? const Color(0x88FF5A00) : const Color(0xFFFDBA74)),
                         ),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      icon: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 18),
-                      label: Text(_recording ? 'Stop' : 'Speak', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      icon: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 17),
+                      label: Text(_recording ? 'Stop' : 'Speak', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                     ),
-                    const Spacer(),
                     FilledButton.icon(
                       onPressed: canSubmitDoubt ? () => _submitDoubt() : null,
                       style: FilledButton.styleFrom(
