@@ -525,7 +525,7 @@ CRITICAL VOICE & LANGUAGE RULES:
    - Chemical elements & compounds: write full names ("potassium" instead of "K", "sodium" instead of "Na", "calcium" instead of "Ca", "potassium hydroxide" instead of "KOH", "sulfuric acid" instead of "H2SO4").
    - Equilibrium & rate constants: write spaced capital letters ("K A", "K B", "K P", "K S P", "p K A", "p H").
    - Powers, signs, Greek symbols & units: write full spoken forms ("10 to the power minus 3", "x squared", "meters per second squared", "Option B").
-   - For "mcq_solve" / "worked_example", write **4 to 6 detailed Hinglish sentences** walking through EVERY solving step and proving BOTH why the right option is correct AND why the wrong options are wrong (never summarize lazily!). Keep other slides 2-4 crisp sentences without markdown symbols or brackets.
+   - EXPLANATION DEPTH RULE (CRITICAL): NEVER give shallow 1-2 line summaries! For every "concept_diagram", "formula_derivation", "mcq_solve", and "worked_example" slide, "narration" MUST be **4 to 6 thorough, clear Hinglish sentences (60-95 words)** explaining the exact WHY and HOW: speak the actual numbers/substitutions, biological/chemical causal chain, common NEET trap, and why wrong options are eliminated! Keep "hero_hook", "learning_goals", and "summary_check" 2-3 crisp sentences.
 
 SLIDE ARCHITECTURE (generate 5-6 slides for an AI Session, or 4-5 slides for an AI Doubt):
 SUBJECT DISCIPLINE (CRITICAL — FOLLOW STRICTLY):
@@ -570,33 +570,24 @@ VISUAL DIAGRAM TYPES (ONLY add a diagram on slides where a visual genuinely help
   * "pcr": {"type":"pcr","title":"Polymerase Chain Reaction (PCR)","caption":"Denaturation (94°C) → Annealing (54°C) → Extension (72°C)"}
   * "plasmid_pbr322": {"type":"plasmid_pbr322","title":"Cloning Vector pBR322","caption":"Ori, rop & selectable markers (ampᴿ, tetᴿ)"}
   * "biology_svg": {"type":"biology_svg","diagram_id":"taxonomic_hierarchy | binomial_nomenclature | living_characteristics_flowchart | chloroplast_structure | photosynthesis_light_dark_reaction","title":"...","caption":"..."}
-- Physics / Chemistry Diagrams ("scene", "motion_1d", "vector", "graph", "reaction", "comparison") — DO NOT use generic box "scene" sketches for Biology topics unless no textbook diagram fits AND a clean schematic is truly needed:
-- "scene" (USE THIS 300x170 CANVAS FOR PHYSICS/CHEMISTRY APPARATUS, CIRCUITS, LENSES, TRAJECTORIES, OR CELLS):
-  {"type":"scene","title":"...","caption":"...","elements":[
-    {"shape":"rect","x":30,"y":30,"w":240,"h":100,"color":"blue","fill":true,"label":"..."},
-    {"shape":"circle","x":150,"y":80,"r":28,"color":"orange","fill":true,"label":"Nucleus"},
-    {"shape":"oval","x":150,"y":80,"rx":55,"ry":30,"color":"green","fill":true,"label":"..."},
-    {"shape":"polygon","points":[[150,25],[210,60],[210,120],[150,155],[90,120],[90,60]],"color":"cyan","fill":false,"label":"Ring"},
-    {"shape":"arc","x":150,"y":85,"r":45,"start_deg":-60,"sweep_deg":120,"color":"yellow"},
-    {"shape":"wave","x1":30,"y1":85,"x2":270,"y2":85,"amp":18,"cycles":3,"color":"cyan","label":"λ"},
-    {"shape":"arrow","x1":60,"y1":85,"x2":240,"y2":85,"color":"orange","label":"Direction"},
-    {"shape":"line","x1":20,"y1":50,"x2":280,"y2":50,"color":"slate","dashed":true},
-    {"shape":"band","x":120,"y":55,"w":6,"h":16,"color":"orange","label":"Band"},
-    {"shape":"curve","points":[[30,130],[100,40],[190,95],[270,35]],"color":"orange"},
-    {"shape":"text","x":150,"y":18,"text":"Label","color":"white","size":10}
-  ]}
-  Scene Examples (draw rich, clear labelled diagrams like these for ANY Physics/Chemistry/Biology/general topic):
-  * Biology (e.g. Nephron / Neuron / Heart): ovals/rects/curves for Bowman's capsule, loop of Henle, chambers, or axon + arrows for flow + labels.
-  * Chemistry (e.g. Galvanic Cell / Organic Ring / Orbital): two "rect" beakers + connecting salt-bridge "curve" + electrode "rect"s + "arrow" for e⁻ flow, or "polygon" hexagons for benzene/rings.
-  * Physics (e.g. Lens / Circuit / SHM / Projectile): "arc" + "line" + "arrow" for converging rays/focal point, "wave" for standing waves, or "curve" for parabolic trajectory.
-- "motion_1d": {"type":"motion_1d","title":"...","caption":"...","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
-- "vector": {"type":"vector","title":"Vector / Force Diagram","caption":"...","vectors":[{"label":"F₁","angle_deg":0,"color":"orange"},{"label":"F₂","angle_deg":60,"color":"blue"}],"resultant":"R = √(F₁² + F₂² + 2F₁F₂cosθ)"}
-- "graph": {"type":"graph","title":"...","x_label":"t (s)","y_label":"v (m/s)","curve":"linear_up | linear_down | parabola | hyperbola | sigmoid","caption":"..."}
-- "reaction": {"type":"reaction","title":"...","reactants":"...","condition":"...","products":"...","caption":"..."}
-- "comparison": {"type":"comparison","title":"...","left_title":"...","left_items":["..."],"right_title":"...","right_items":["..."],"caption":"..."}
+- Physics & Chemistry Textbook Diagrams (ALWAYS prefer these exact built-in diagrams whenever they match — they render crisp labeled textbook vector art instead of rough guesses!):
+  * "convex_lens": {"type":"convex_lens","title":"Convex Lens Ray Diagram","caption":"Parallel ray → F₂, Optical center O → straight; real inverted image"}
+  * "concave_lens": {"type":"concave_lens","title":"Concave Lens Ray Diagram","caption":"Diverging lens forms virtual, erect & diminished image"}
+  * "concave_mirror": {"type":"concave_mirror","title":"Concave Mirror Ray Diagram","caption":"Principal axis, Pole P, Focus F & Centre of Curvature C"}
+  * "projectile": {"type":"projectile","title":"Projectile Motion Trajectory","caption":"uₓ = u cosθ (constant), uᵧ = u sinθ, parabolic path"}
+  * "wheatstone_bridge": {"type":"wheatstone_bridge","title":"Balanced Wheatstone Bridge","caption":"Null deflection when P / Q = R / S"}
+  * "galvanic_cell": {"type":"galvanic_cell","title":"Galvanic / Daniell Cell","caption":"Zn Anode (-) → e⁻ flow to Cu Cathode (+); Salt bridge maintains neutrality"}
+  * "energy_profile": {"type":"energy_profile","title":"Activation Energy & ΔH Profile","caption":"Reactants → Transition State (‡) → Products"}
+  * "benzene": {"type":"benzene","title":"Benzene Aromatic Ring","caption":"Planar sp² conjugated ring (6 π electrons, 4n+2 Hückel rule)"}
+  * "motion_1d": {"type":"motion_1d","title":"...","caption":"...","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
+  * "vector": {"type":"vector","title":"Vector / Force Diagram","caption":"...","vectors":[{"label":"F₁","angle_deg":0,"color":"orange"},{"label":"F₂","angle_deg":60,"color":"blue"}],"resultant":"R = √(F₁² + F₂² + 2F₁F₂cosθ)"}
+  * "graph": {"type":"graph","title":"...","x_label":"t (s)","y_label":"v (m/s)","curve":"linear_up | linear_down | parabola | hyperbola | sigmoid","caption":"..."}
+  * "reaction": {"type":"reaction","title":"...","reactants":"...","condition":"...","products":"...","caption":"..."}
+  * "comparison": {"type":"comparison","title":"...","left_title":"...","left_items":["..."],"right_title":"...","right_items":["..."],"caption":"..."}
+- "scene": ONLY for Physics/Chemistry schematics not covered above (e.g., pulley, fluid tube, orbital). Keep 4-7 clean elements inside x:20..280, y:20..150, NEVER use "black" color!
 
-HANDLE EVERY TOPIC LIKE CHATGPT:
-- Never refuse or give generic filler. Adapt deeply to ANY user topic or doubt across Physics, Chemistry, Biology, or interdisciplinary science, keeping Slide 1 and Slide 3–4 visually illustrated with a clean custom "scene" or matching diagram type.
+HANDLE EVERY TOPIC DEEPLY LIKE A TOP NEET COACH:
+- Give rich, complete conceptual & mathematical clarity across Physics, Chemistry, and Biology, using diagrams ONLY where genuinely helpful (leave "diagram": null when text/equations explain cleaner).
 
 LIVE TEACHER PEN ANNOTATIONS ("annotations" array on each slide):
 Keep annotations clean! DO NOT use "circle" (boxes/ovals clutter the text and diagrams). Use ONLY "underline", "checkmark", and short "note":
@@ -640,42 +631,48 @@ async function _callLlmJson({ systemPrompt, userPrompt, maxTokens = 3600 }) {
   if (groqKey) {
     const groqModels = [...new Set([groqPrimaryModel, 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])];
     for (const modelName of groqModels) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 18000);
-        const resp = await fetch(`${groqBaseUrl}/chat/completions`, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: JSON.stringify({
+      for (const useJsonFormat of [true, false]) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 20000);
+          const payload = {
             model: modelName,
             temperature: 0.25,
             max_tokens: maxTokens,
-            response_format: { type: 'json_object' },
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
             ],
-          }),
-        });
-        clearTimeout(timer);
-        if (resp.ok) {
-          const data = await resp.json();
-          let raw = String(data.choices?.[0]?.message?.content || '').trim();
-          raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-          const firstBrace = raw.indexOf('{');
-          const lastBrace = raw.lastIndexOf('}');
-          const jsonStr = firstBrace >= 0 && lastBrace > firstBrace ? raw.slice(firstBrace, lastBrace + 1) : raw;
-          return JSON.parse(jsonStr);
-        } else {
-          const errBody = await resp.text().catch(() => '');
-          console.warn(`[NAAI_SLIDE_GROQ_HTTP] ${modelName} -> ${resp.status}: ${errBody.slice(0, 160)}`);
+          };
+          if (useJsonFormat) payload.response_format = { type: 'json_object' };
+          const resp = await fetch(`${groqBaseUrl}/chat/completions`, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${groqKey}`,
+            },
+            body: JSON.stringify(payload),
+          });
+          clearTimeout(timer);
+          if (resp.ok) {
+            const data = await resp.json();
+            let raw = String(data.choices?.[0]?.message?.content || '').trim();
+            raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+            const firstBrace = raw.indexOf('{');
+            const lastBrace = raw.lastIndexOf('}');
+            const jsonStr = firstBrace >= 0 && lastBrace > firstBrace ? raw.slice(firstBrace, lastBrace + 1) : raw;
+            return JSON.parse(jsonStr);
+          } else {
+            const errBody = await resp.text().catch(() => '');
+            console.warn(`[NAAI_SLIDE_GROQ_HTTP] ${modelName}(fmt=${useJsonFormat}) -> ${resp.status}: ${errBody.slice(0, 160)}`);
+            if (resp.status === 400 && useJsonFormat) continue; // retry same model without json_object
+            break;
+          }
+        } catch (err) {
+          console.warn(`[NAAI_SLIDE_GROQ_WARN] ${modelName}(fmt=${useJsonFormat}):`, err.message);
+          if (useJsonFormat) continue;
         }
-      } catch (err) {
-        console.warn(`[NAAI_SLIDE_GROQ_WARN] ${modelName}:`, err.message);
       }
     }
   }
@@ -906,6 +903,63 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
         }
       } else if (curDType === 'scene') {
         diagramObj = null;
+      }
+    }
+
+    // Auto-upgrade Physics/Chemistry generic scenes to crisp textbook vector diagrams when topic matches cleanly
+    if (subjLow !== 'biology' && (idx === 0 || idx === 2)) {
+      const dLow = diagramObj ? String(diagramObj.type || '').toLowerCase() : '';
+      const canUpgrade = !diagramObj || dLow === 'scene' || dLow === 'flowchart';
+      if (canUpgrade) {
+        if (/(convex lens|converging lens|lens formula)/.test(topicLow)) {
+          diagramObj = {
+            type: 'convex_lens',
+            title: 'Convex Lens Ray Diagram',
+            caption: 'Parallel ray refracts through F₂; ray through O goes undeviated',
+          };
+        } else if (/(concave lens|diverging lens)/.test(topicLow)) {
+          diagramObj = {
+            type: 'concave_lens',
+            title: 'Concave Lens Ray Diagram',
+            caption: 'Diverging lens forms virtual, erect & diminished image on same side',
+          };
+        } else if (/(concave mirror|spherical mirror|mirror formula)/.test(topicLow)) {
+          diagramObj = {
+            type: 'concave_mirror',
+            title: 'Concave Mirror Ray Diagram',
+            caption: 'Pole P, Focus F & Centre of Curvature C along principal axis',
+          };
+        } else if (/(galvanic|daniell|voltaic|electrochemical cell|salt bridge)/.test(topicLow)) {
+          diagramObj = {
+            type: 'galvanic_cell',
+            title: 'Galvanic / Daniell Cell',
+            caption: 'Zn Anode (-) → e⁻ flows to Cu Cathode (+); Salt bridge keeps neutrality',
+          };
+        } else if (/(projectile|trajectory|horizontal range)/.test(topicLow)) {
+          diagramObj = {
+            type: 'projectile',
+            title: 'Projectile Motion Trajectory',
+            caption: 'uₓ = u cosθ (constant), vertical acceleration aᵧ = −g',
+          };
+        } else if (/(wheatstone|meter bridge)/.test(topicLow)) {
+          diagramObj = {
+            type: 'wheatstone_bridge',
+            title: 'Balanced Wheatstone Bridge',
+            caption: 'Zero galvanometer current when P / Q = R / S',
+          };
+        } else if (/(activation energy|arrhenius|energy profile|transition state)/.test(topicLow)) {
+          diagramObj = {
+            type: 'energy_profile',
+            title: 'Activation Energy Profile',
+            caption: 'Energy barrier Eₐ from Reactants to Transition State (‡)',
+          };
+        } else if (/(benzene|aromatic|huckel|kekule|electrophilic substitution)/.test(topicLow)) {
+          diagramObj = {
+            type: 'benzene',
+            title: 'Benzene Resonance Structure',
+            caption: 'Planar 6-carbon ring with delocalised 6 π electrons',
+          };
+        }
       }
     }
 
@@ -1197,8 +1251,8 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
                 { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'red' },
               ],
           narration: isRelative1d
-            ? `In this topic, we have three clear learning goals. First, computing the relative velocity of one body with respect to another using v A B equals v A minus v B. Second, and this is our main goal, solving two-body problems using relative equations of motion. Third, finding a swimmer's velocity from the river bank when moving with or against a stream.`
-            : `We have three learning goals in this topic. First, mastering the NCERT concept of ${topic}. Second, and this is our main goal, ${String(subject || '').toLowerCase() === 'biology' ? 'understanding all NCERT mechanisms and key structures thoroughly' : 'applying formulas accurately in NEET problems'}. Third, avoiding common exam traps.`,
+            ? `Is topic ke teen clear learning goals hain. Pehla, relative velocity v A B equals v A minus v B nikalna. Doosra aur sabse important goal hai do-body problems ko relative equations se solve karna. Teesra, river-swimmer frame mein velocity calculate karna.`
+            : `Is topic ke teen clear goals hain. Pehla, ${topic} ka core NCERT concept samajhna. Doosra aur main goal hai ${String(subject || '').toLowerCase() === 'biology' ? 'saare NCERT mechanisms aur diagrams ache se yaad rakhna' : 'NEET questions mein formula aur signs accurately apply karna'}. Teesra, common exam traps se bachna.`,
           check_in: { enabled: false },
         },
         {

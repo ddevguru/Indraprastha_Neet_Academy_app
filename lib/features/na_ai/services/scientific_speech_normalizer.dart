@@ -80,6 +80,7 @@ class ScientificSpeechNormalizer {
         .replaceAll(RegExp(r'[*_`#]'), ' ')
         .replaceAll('|', ', ')
         .replaceAll('‑', '-')
+        .replaceAllMapped(RegExp(r'(^|[\s=(+\[,])[\u2013\u2014](?=\d)'), (m) => '${m[1]}-')
         .replaceAll(' – ', ', ')
         .replaceAll(' — ', ', ')
         .replaceAll('–', ', ')
@@ -101,8 +102,8 @@ class ScientificSpeechNormalizer {
       (r'Zn[²2][⁺+]', 'zinc 2 plus ion'),
       (r'Al[³3][⁺+]', 'aluminium 3 plus ion'),
       (r'NH[₄4][⁺+]', 'ammonium ion'),
-      (r'SO[₄4][²2][⁻-]', 'sulfate 2 minus ion'),
-      (r'CO[₃3][²2][⁻-]', 'carbonate 2 minus ion'),
+      (r'SO[₄4][²2][⁻-]|SO4--', 'sulfate 2 minus ion'),
+      (r'CO[₃3][²2][⁻-]|CO3--', 'carbonate 2 minus ion'),
       (r'NO[₃3][⁻-]', 'nitrate ion'),
       (r'OH[⁻-]', 'hydroxide ion'),
       (r'Cl[⁻-]', 'chloride ion'),
@@ -193,6 +194,11 @@ class ScientificSpeechNormalizer {
       (RegExp(r'mol\s*/\s*L|mol\s*[·.]?\s*L[⁻-]¹|mol\s*/\s*dm[³3]'), 'moles per liter'),
       (RegExp(r'N\s*/\s*m[²2]|N\s*[·.]?\s*m[⁻-]²'), 'newtons per square meter'),
       (RegExp(r'N\s*[·.]\s*m\b'), 'newton meters'),
+      (RegExp(r'E°\s*([a-zA-Z]+)'), 'E naught '),
+      (RegExp(r'E°(?![CF])'), 'E naught'),
+      (RegExp(r'ΔH°'), 'delta H naught'),
+      (RegExp(r'ΔG°'), 'delta G naught'),
+      (RegExp(r'ΔS°'), 'delta S naught'),
       (RegExp(r'°C\b'), ' degrees Celsius'),
       (RegExp(r'°F\b'), ' degrees Fahrenheit'),
       (RegExp(r'°'), ' degrees'),

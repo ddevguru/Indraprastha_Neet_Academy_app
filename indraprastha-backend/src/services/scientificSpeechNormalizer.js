@@ -110,8 +110,8 @@ const ION_REPLACEMENTS = [
   [/Zn[²2][⁺+]/g, 'zinc 2 plus ion'],
   [/Al[³3][⁺+]/g, 'aluminium 3 plus ion'],
   [/NH[₄4][⁺+]/g, 'ammonium ion'],
-  [/SO[₄4][²2][⁻-]/g, 'sulfate 2 minus ion'],
-  [/CO[₃3][²2][⁻-]/g, 'carbonate 2 minus ion'],
+  [/SO[₄4][²2][⁻-]|SO4--/g, 'sulfate 2 minus ion'],
+  [/CO[₃3][²2][⁻-]|CO3--/g, 'carbonate 2 minus ion'],
   [/NO[₃3][⁻-]/g, 'nitrate ion'],
   [/OH[⁻-]/g, 'hydroxide ion'],
   [/Cl[⁻-]/g, 'chloride ion'],
@@ -164,6 +164,11 @@ const UNIT_REPLACEMENTS = [
   [/\b([0-9.]+)\s*(?:cm²|cm\^2)(?![a-zA-Z0-9])/g, '$1 square centimeters'],
   [/\b([0-9.]+)\s*(?:m³|m\^3)(?![a-zA-Z0-9])/g, '$1 cubic meters'],
   [/\b([0-9.]+)\s*(?:cm³|cm\^3)(?![a-zA-Z0-9])/g, '$1 cubic centimeters'],
+  [/E°\s*([a-zA-Z]+)/g, 'E naught $1'],
+  [/E°/g, 'E naught'],
+  [/ΔH°/g, 'delta H naught'],
+  [/ΔG°/g, 'delta G naught'],
+  [/ΔS°/g, 'delta S naught'],
   [/°C\b/g, ' degrees Celsius'],
   [/°F\b/g, ' degrees Fahrenheit'],
   [/°/g, ' degrees'],
@@ -231,6 +236,10 @@ function normalizeScientificSpeech(rawText) {
   s = s
     .replace(/[*_`#]/g, ' ')
     .replace(/\|/g, ', ')
+    .replace(/([\u2013\u2014-])(?=\d)/g, (m, dash, offset) => {
+      const prev = offset > 0 ? s[offset - 1] : '';
+      return !prev || /[\s=(+\[,]/.test(prev) ? '-' : dash;
+    })
     .replace(/\s[\u2013\u2014]\s/g, ', ')
     .replace(/[\u2013\u2014]/g, ', ')
     .replace(/\u2011/g, '-');

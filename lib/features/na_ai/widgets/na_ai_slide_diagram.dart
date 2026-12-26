@@ -63,6 +63,35 @@ class NaAiSlideDiagram extends StatelessWidget {
       case 'igg':
         body = const _AntibodyCanvas();
         break;
+      case 'convex_lens':
+      case 'lens':
+        body = const _ConvexLensCanvas();
+        break;
+      case 'concave_lens':
+        body = const _ConcaveLensCanvas();
+        break;
+      case 'concave_mirror':
+      case 'mirror':
+        body = const _ConcaveMirrorCanvas();
+        break;
+      case 'galvanic_cell':
+      case 'daniell_cell':
+      case 'electrochemical_cell':
+        body = const _GalvanicCellCanvas();
+        break;
+      case 'projectile':
+        body = const _ProjectileCanvas();
+        break;
+      case 'wheatstone_bridge':
+      case 'circuit':
+        body = const _WheatstoneCanvas();
+        break;
+      case 'energy_profile':
+        body = const _EnergyProfileCanvas();
+        break;
+      case 'benzene':
+        body = const _BenzeneCanvas();
+        break;
       case 'scene':
       case 'schematic':
       case 'apparatus':
@@ -177,6 +206,8 @@ Color _diagramColor(String? name, bool darkBoard) {
     case 'grey':
     case 'gray':
       return darkBoard ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    case 'black':
+      return darkBoard ? Colors.white70 : Colors.black87;
     case 'white':
     default:
       return darkBoard ? Colors.white : const Color(0xFF1E293B);
@@ -738,46 +769,67 @@ class _NephronPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final sx = size.width / 300.0;
     final sy = size.height / 168.0;
+    final sMin = math.min(sx, sy);
 
     // Cortical vs Medullary divider line
-    canvas.drawLine(Offset(12 * sx, 84 * sy), Offset(288 * sx, 84 * sy), Paint()..color = Colors.white24..strokeWidth = 1.0);
-    _bioTxt(canvas, 'Cortex', Offset(266 * sx, 74 * sy), Colors.white54, 8.2);
-    _bioTxt(canvas, 'Medulla', Offset(266 * sx, 94 * sy), Colors.white54, 8.2);
+    canvas.drawLine(Offset(10 * sx, 84 * sy), Offset(290 * sx, 84 * sy), Paint()..color = Colors.white24..strokeWidth = 1.0);
+    _bioTxt(canvas, 'Cortex', Offset(268 * sx, 74 * sy), Colors.white54, 8.2);
+    _bioTxt(canvas, 'Medulla', Offset(268 * sx, 94 * sy), Colors.white54, 8.2);
 
-    // Bowman's capsule (C-shaped cup on top left)
+    // Double-walled Bowman's capsule cup
     canvas.drawArc(
-      Rect.fromCircle(center: Offset(58 * sx, 44 * sy), radius: 22 * math.min(sx, sy)),
-      -2.2,
-      4.4,
+      Rect.fromCircle(center: Offset(58 * sx, 44 * sy), radius: 23 * sMin),
+      -2.25,
+      4.5,
       false,
-      Paint()..color = const Color(0xFFFBBF24)..style = PaintingStyle.stroke..strokeWidth = 3.2,
+      Paint()..color = const Color(0xFFFBBF24)..style = PaintingStyle.stroke..strokeWidth = 2.4,
     );
-    // Glomerulus capillary tuft inside capsule
-    canvas.drawCircle(Offset(56 * sx, 44 * sy), 11 * math.min(sx, sy), Paint()..color = const Color(0xFFFF5E5E).withValues(alpha: 0.45));
-    canvas.drawCircle(Offset(56 * sx, 44 * sy), 11 * math.min(sx, sy), Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 1.8);
-    // Afferent & Efferent arterioles
-    canvas.drawLine(Offset(16 * sx, 38 * sy), Offset(46 * sx, 38 * sy), Paint()..color = const Color(0xFFFF5E5E)..strokeWidth = 2.4);
-    canvas.drawLine(Offset(46 * sx, 50 * sy), Offset(22 * sx, 54 * sy), Paint()..color = const Color(0xFFFB7185)..strokeWidth = 1.6);
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(58 * sx, 44 * sy), radius: 18 * sMin),
+      -2.15,
+      4.3,
+      false,
+      Paint()..color = const Color(0xFFFBBF24).withValues(alpha: 0.55)..style = PaintingStyle.stroke..strokeWidth = 1.5,
+    );
+    // Glomerulus capillary loops inside cup
+    canvas.drawCircle(Offset(55 * sx, 44 * sy), 11 * sMin, Paint()..color = const Color(0xFFFF5E5E).withValues(alpha: 0.38));
+    canvas.drawCircle(Offset(55 * sx, 44 * sy), 11 * sMin, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 1.7);
+    canvas.drawArc(Rect.fromCircle(center: Offset(55 * sx, 44 * sy), radius: 6 * sMin), 0.2, 4.2, false, Paint()..color = const Color(0xFFFCA5A5)..style = PaintingStyle.stroke..strokeWidth = 1.4);
 
-    // Tubular pathway: PCT -> Descending Loop -> Hairpin -> Ascending Loop -> DCT -> Collecting Duct
-    final tubule = Path()
+    // Afferent (wider) & Efferent (narrower) arterioles
+    canvas.drawLine(Offset(14 * sx, 36 * sy), Offset(46 * sx, 38 * sy), Paint()..color = const Color(0xFFFF5E5E)..strokeWidth = 3.2);
+    canvas.drawLine(Offset(46 * sx, 50 * sy), Offset(18 * sx, 56 * sy), Paint()..color = const Color(0xFFFB7185)..strokeWidth = 1.7);
+
+    // PCT (convoluted thick upper left) -> Thin Descending Limb -> Hairpin -> Thick Ascending Limb -> DCT
+    final pctPath = Path()
       ..moveTo(77 * sx, 44 * sy)
-      ..cubicTo(98 * sx, 22 * sy, 114 * sx, 68 * sy, 128 * sx, 48 * sy) // PCT convolution
-      ..lineTo(132 * sx, 140 * sy) // Descending limb (thin)
-      ..quadraticBezierTo(148 * sx, 158 * sy, 166 * sx, 140 * sy) // Hairpin turn
-      ..lineTo(170 * sx, 54 * sy) // Ascending limb
-      ..cubicTo(186 * sx, 32 * sy, 206 * sx, 68 * sy, 226 * sx, 46 * sy); // DCT
-    canvas.drawPath(tubule, Paint()..color = const Color(0xFFFFA66B)..style = PaintingStyle.stroke..strokeWidth = 3.2..strokeCap = StrokeCap.round);
+      ..cubicTo(94 * sx, 22 * sy, 108 * sx, 68 * sy, 126 * sx, 46 * sy)
+      ..lineTo(132 * sx, 84 * sy);
+    canvas.drawPath(pctPath, Paint()..color = const Color(0xFFFFA66B)..style = PaintingStyle.stroke..strokeWidth = 4.2..strokeCap = StrokeCap.round);
 
-    // Collecting duct
-    canvas.drawLine(Offset(226 * sx, 26 * sy), Offset(226 * sx, 152 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 4.5..strokeCap = StrokeCap.round);
+    final descLoop = Path()
+      ..moveTo(132 * sx, 84 * sy)
+      ..lineTo(134 * sx, 140 * sy)
+      ..quadraticBezierTo(150 * sx, 158 * sy, 166 * sx, 140 * sy)
+      ..lineTo(168 * sx, 110 * sy);
+    canvas.drawPath(descLoop, Paint()..color = const Color(0xFF34D399)..style = PaintingStyle.stroke..strokeWidth = 2.2..strokeCap = StrokeCap.round);
 
-    _bioTxt(canvas, "Bowman's\nCapsule", Offset(48 * sx, 16 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
+    final ascDct = Path()
+      ..moveTo(168 * sx, 110 * sy)
+      ..lineTo(171 * sx, 52 * sy)
+      ..cubicTo(186 * sx, 30 * sy, 206 * sx, 68 * sy, 226 * sx, 46 * sy);
+    canvas.drawPath(ascDct, Paint()..color = const Color(0xFFFFA66B)..style = PaintingStyle.stroke..strokeWidth = 4.2..strokeCap = StrokeCap.round);
+
+    // Collecting duct + tributary branches
+    canvas.drawLine(Offset(226 * sx, 24 * sy), Offset(226 * sx, 152 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 5.5..strokeCap = StrokeCap.round);
+    canvas.drawLine(Offset(214 * sx, 92 * sy), Offset(226 * sx, 98 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 2.4);
+
+    _bioTxt(canvas, "Bowman's\nCapsule", Offset(48 * sx, 15 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
     _bioTxt(canvas, 'Glomerulus', Offset(48 * sx, 74 * sy), const Color(0xFFFF5E5E), 8.2, bold: true);
     _bioTxt(canvas, 'PCT', Offset(112 * sx, 24 * sy), const Color(0xFFFFA66B), 8.8, bold: true);
-    _bioTxt(canvas, 'Loop of Henle', Offset(149 * sx, 122 * sy), const Color(0xFF34D399), 8.5, bold: true);
+    _bioTxt(canvas, 'Loop of\nHenle', Offset(150 * sx, 122 * sy), const Color(0xFF34D399), 8.4, bold: true);
     _bioTxt(canvas, 'DCT', Offset(196 * sx, 24 * sy), const Color(0xFFFFA66B), 8.8, bold: true);
-    _bioTxt(canvas, 'Collecting\nDuct', Offset(256 * sx, 128 * sy), const Color(0xFF60A5FA), 8.4, bold: true);
+    _bioTxt(canvas, 'Collecting\nDuct', Offset(260 * sx, 128 * sy), const Color(0xFF60A5FA), 8.4, bold: true);
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
@@ -796,34 +848,52 @@ class _HeartPainter extends CustomPainter {
     final sx = size.width / 300.0;
     final sy = size.height / 168.0;
 
-    // Right side (Deoxygenated - Blue)
+    // Superior/Inferior Vena Cava -> Right Atrium (blue vessels)
+    canvas.drawLine(Offset(112 * sx, 16 * sy), Offset(116 * sx, 46 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 6);
+    canvas.drawLine(Offset(112 * sx, 126 * sy), Offset(116 * sx, 98 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 5);
+
+    // Muscular rounded Right Heart (RA + RV, deoxygenated blue)
     final rightHeart = Path()
       ..moveTo(150 * sx, 44 * sy)
-      ..cubicTo(98 * sx, 24 * sy, 82 * sx, 84 * sy, 146 * sx, 148 * sy)
+      ..cubicTo(110 * sx, 38 * sy, 86 * sx, 68 * sy, 102 * sx, 108 * sy)
+      ..quadraticBezierTo(116 * sx, 138 * sy, 149 * sx, 150 * sy)
       ..close();
-    canvas.drawPath(rightHeart, Paint()..color = const Color(0xFF3B82F6).withValues(alpha: 0.28));
+    canvas.drawPath(rightHeart, Paint()..color = const Color(0xFF3B82F6).withValues(alpha: 0.25));
     canvas.drawPath(rightHeart, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 2.4);
 
-    // Left side (Oxygenated - Red)
+    // Muscular rounded Left Heart (LA + LV, oxygenated red, thicker wall apex)
     final leftHeart = Path()
       ..moveTo(150 * sx, 44 * sy)
-      ..cubicTo(202 * sx, 24 * sy, 218 * sx, 84 * sy, 152 * sx, 148 * sy)
+      ..cubicTo(192 * sx, 38 * sy, 214 * sx, 68 * sy, 198 * sx, 108 * sy)
+      ..quadraticBezierTo(182 * sx, 140 * sy, 149 * sx, 150 * sy)
       ..close();
-    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFEF4444).withValues(alpha: 0.28));
-    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 2.4);
+    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFEF4444).withValues(alpha: 0.25));
+    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 2.8);
 
-    // Inter-atrial / inter-ventricular horizontal valve line + Aorta arch
-    canvas.drawLine(Offset(102 * sx, 82 * sy), Offset(198 * sx, 82 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
-    canvas.drawArc(Rect.fromLTWH(132 * sx, 14 * sy, 48 * sx, 34 * sy), math.pi, math.pi, false, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 3.2);
+    // Atrio-ventricular septum line + Valve notches
+    canvas.drawLine(Offset(102 * sx, 80 * sy), Offset(144 * sx, 80 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+    canvas.drawLine(Offset(156 * sx, 80 * sy), Offset(198 * sx, 80 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
 
-    _bioTxt(canvas, 'Aorta (to Body)', Offset(156 * sx, 10 * sy), const Color(0xFFFF5E5E), 8.6, bold: true);
-    _bioTxt(canvas, 'RA', Offset(126 * sx, 64 * sy), const Color(0xFF93C5FD), 10, bold: true);
-    _bioTxt(canvas, 'RV', Offset(132 * sx, 106 * sy), const Color(0xFF93C5FD), 10, bold: true);
-    _bioTxt(canvas, 'LA', Offset(174 * sx, 64 * sy), const Color(0xFFFCA5A5), 10, bold: true);
-    _bioTxt(canvas, 'LV', Offset(168 * sx, 106 * sy), const Color(0xFFFCA5A5), 10, bold: true);
-    _bioTxt(canvas, 'Vena Cava\n(Deoxygenated)', Offset(48 * sx, 64 * sy), const Color(0xFF60A5FA), 8.2);
-    _bioTxt(canvas, 'Pulmonary Vein\n(Oxygenated)', Offset(250 * sx, 64 * sy), const Color(0xFFFF5E5E), 8.2);
-    _bioTxt(canvas, 'Septum', Offset(150 * sx, 157 * sy), Colors.white70, 8.2);
+    // Systemic Aortic Arch curving out of LV
+    final aorta = Path()
+      ..moveTo(160 * sx, 48 * sy)
+      ..cubicTo(160 * sx, 12 * sy, 128 * sx, 10 * sy, 126 * sx, 36 * sy);
+    canvas.drawPath(aorta, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 4.2..strokeCap = StrokeCap.round);
+
+    // Pulmonary Artery & Veins
+    canvas.drawLine(Offset(142 * sx, 46 * sy), Offset(182 * sx, 26 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 3.2..strokeCap = StrokeCap.round);
+    canvas.drawLine(Offset(204 * sx, 58 * sy), Offset(234 * sx, 56 * sy), Paint()..color = const Color(0xFFFF5E5E)..strokeWidth = 3.0);
+    canvas.drawLine(Offset(204 * sx, 70 * sy), Offset(234 * sx, 70 * sy), Paint()..color = const Color(0xFFFF5E5E)..strokeWidth = 3.0);
+
+    _bioTxt(canvas, 'Aortic Arch', Offset(148 * sx, 10 * sy), const Color(0xFFFF5E5E), 8.5, bold: true);
+    _bioTxt(canvas, 'Pulmonary\nArtery', Offset(208 * sx, 24 * sy), const Color(0xFF60A5FA), 8.0);
+    _bioTxt(canvas, 'RA', Offset(124 * sx, 64 * sy), const Color(0xFF93C5FD), 10, bold: true);
+    _bioTxt(canvas, 'RV', Offset(128 * sx, 104 * sy), const Color(0xFF93C5FD), 10, bold: true);
+    _bioTxt(canvas, 'LA', Offset(176 * sx, 64 * sy), const Color(0xFFFCA5A5), 10, bold: true);
+    _bioTxt(canvas, 'LV', Offset(172 * sx, 104 * sy), const Color(0xFFFCA5A5), 10, bold: true);
+    _bioTxt(canvas, 'Vena Cava', Offset(56 * sx, 42 * sy), const Color(0xFF60A5FA), 8.4, bold: true);
+    _bioTxt(canvas, 'Pulmonary\nVeins', Offset(260 * sx, 64 * sy), const Color(0xFFFF5E5E), 8.2);
+    _bioTxt(canvas, 'Septum', Offset(150 * sx, 159 * sy), Colors.white70, 8.2);
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
@@ -1102,6 +1172,341 @@ class _PlasmidPainter extends CustomPainter {
     tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
   }
 
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ConvexLensCanvas extends StatelessWidget {
+  const _ConvexLensCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _ConvexLensPainter()));
+}
+
+class _ConvexLensPainter extends CustomPainter {
+  const _ConvexLensPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final axisY = 86 * sy;
+    final lensX = 150 * sx;
+
+    // Principal axis
+    canvas.drawLine(Offset(14 * sx, axisY), Offset(286 * sx, axisY), Paint()..color = Colors.white54..strokeWidth = 1.4);
+
+    // Biconvex lens shape
+    final lens = Path()
+      ..moveTo(lensX, 24 * sy)
+      ..quadraticBezierTo(lensX + 16 * sx, axisY, lensX, 148 * sy)
+      ..quadraticBezierTo(lensX - 16 * sx, axisY, lensX, 24 * sy)
+      ..close();
+    canvas.drawPath(lens, Paint()..color = const Color(0xFF60A5FA).withValues(alpha: 0.22));
+    canvas.drawPath(lens, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 2.0);
+    canvas.drawLine(Offset(lensX, 24 * sy), Offset(lensX, 148 * sy), Paint()..color = Colors.white24..strokeWidth = 1.0);
+
+    // Focal markers F1, 2F1, F2, 2F2
+    for (final pt in [
+      (58.0, '2F₁'),
+      (104.0, 'F₁'),
+      (196.0, 'F₂'),
+      (242.0, '2F₂'),
+    ]) {
+      canvas.drawCircle(Offset(pt.$1 * sx, axisY), 2.5, Paint()..color = const Color(0xFFFBBF24));
+      _bioTxt(canvas, pt.$2, Offset(pt.$1 * sx, axisY + 12 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
+    }
+    _bioTxt(canvas, 'O', Offset(lensX - 8 * sx, axisY + 10 * sy), Colors.white70, 8.2);
+
+    // Upright object AB beyond 2F1 (x=52) & Inverted real image A'B' between F2 and 2F2 (x=236)
+    final objTop = Offset(52 * sx, 44 * sy);
+    final imgTip = Offset(236 * sx, 126 * sy);
+    canvas.drawLine(Offset(52 * sx, axisY), objTop, Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.8);
+    canvas.drawLine(Offset(236 * sx, axisY), imgTip, Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.8);
+
+    // Ray 1: parallel -> lens -> F2 -> image tip; Ray 2: straight through O
+    final ray1 = Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6;
+    canvas.drawLine(objTop, Offset(lensX, objTop.dy), ray1);
+    canvas.drawLine(Offset(lensX, objTop.dy), imgTip, ray1);
+    canvas.drawLine(objTop, imgTip, Paint()..color = const Color(0xFFA78BFA)..strokeWidth = 1.6);
+
+    _bioTxt(canvas, 'Object (u)', Offset(52 * sx, 30 * sy), const Color(0xFFFF7A2F), 8.5, bold: true);
+    _bioTxt(canvas, 'Real Image (v)', Offset(238 * sx, 144 * sy), const Color(0xFF34D399), 8.5, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ConcaveLensCanvas extends StatelessWidget {
+  const _ConcaveLensCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _ConcaveLensPainter()));
+}
+
+class _ConcaveLensPainter extends CustomPainter {
+  const _ConcaveLensPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final axisY = 88 * sy;
+    final lensX = 160 * sx;
+
+    canvas.drawLine(Offset(14 * sx, axisY), Offset(286 * sx, axisY), Paint()..color = Colors.white54..strokeWidth = 1.4);
+    final lens = Path()
+      ..moveTo(lensX - 11 * sx, 26 * sy)
+      ..lineTo(lensX + 11 * sx, 26 * sy)
+      ..quadraticBezierTo(lensX + 3 * sx, axisY, lensX + 11 * sx, 150 * sy)
+      ..lineTo(lensX - 11 * sx, 150 * sy)
+      ..quadraticBezierTo(lensX - 3 * sx, axisY, lensX - 11 * sx, 26 * sy)
+      ..close();
+    canvas.drawPath(lens, Paint()..color = const Color(0xFF60A5FA).withValues(alpha: 0.22));
+    canvas.drawPath(lens, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 2.0);
+
+    final f1X = 104 * sx;
+    canvas.drawCircle(Offset(f1X, axisY), 2.5, Paint()..color = const Color(0xFFFBBF24));
+    _bioTxt(canvas, 'F₁', Offset(f1X, axisY + 12 * sy), const Color(0xFFFBBF24), 8.5, bold: true);
+
+    final objTop = Offset(58 * sx, 42 * sy);
+    canvas.drawLine(Offset(58 * sx, axisY), objTop, Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.8);
+    // Diverging rays
+    canvas.drawLine(objTop, Offset(lensX, objTop.dy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6);
+    canvas.drawLine(Offset(lensX, objTop.dy), Offset(260 * sx, 22 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6);
+    canvas.drawLine(Offset(f1X, axisY), Offset(lensX, objTop.dy), Paint()..color = const Color(0xFFFBBF24).withValues(alpha: 0.45)..strokeWidth = 1.2);
+    canvas.drawLine(objTop, Offset(250 * sx, 124 * sy), Paint()..color = const Color(0xFFA78BFA)..strokeWidth = 1.6);
+
+    // Virtual erect diminished image
+    canvas.drawLine(Offset(124 * sx, axisY), Offset(124 * sx, 68 * sy), Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.6);
+    _bioTxt(canvas, 'Object', Offset(58 * sx, 28 * sy), const Color(0xFFFF7A2F), 8.5, bold: true);
+    _bioTxt(canvas, 'Virtual Image', Offset(120 * sx, 56 * sy), const Color(0xFF34D399), 8.2, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ConcaveMirrorCanvas extends StatelessWidget {
+  const _ConcaveMirrorCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _ConcaveMirrorPainter()));
+}
+
+class _ConcaveMirrorPainter extends CustomPainter {
+  const _ConcaveMirrorPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final axisY = 86 * sy;
+
+    canvas.drawLine(Offset(16 * sx, axisY), Offset(268 * sx, axisY), Paint()..color = Colors.white54..strokeWidth = 1.4);
+    canvas.drawArc(Rect.fromCircle(center: Offset(172 * sx, axisY), radius: 74 * math.min(sx, sy)), -0.95, 1.9, false, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 3.2);
+
+    for (final pt in [(98.0, 'C'), (172.0, 'F'), (246.0, 'P')]) {
+      canvas.drawCircle(Offset(pt.$1 * sx, axisY), 2.5, Paint()..color = const Color(0xFFFBBF24));
+      _bioTxt(canvas, pt.$2, Offset(pt.$1 * sx, axisY + 12 * sy), const Color(0xFFFBBF24), 8.5, bold: true);
+    }
+
+    final objTop = Offset(66 * sx, 44 * sy);
+    final imgTip = Offset(136 * sx, 114 * sy);
+    canvas.drawLine(Offset(66 * sx, axisY), objTop, Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.8);
+    canvas.drawLine(Offset(136 * sx, axisY), imgTip, Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.6);
+    canvas.drawLine(objTop, Offset(240 * sx, 44 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6);
+    canvas.drawLine(Offset(240 * sx, 44 * sy), imgTip, Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6);
+    _bioTxt(canvas, 'Object', Offset(66 * sx, 30 * sy), const Color(0xFFFF7A2F), 8.5, bold: true);
+    _bioTxt(canvas, 'Image', Offset(136 * sx, 128 * sy), const Color(0xFF34D399), 8.5, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _GalvanicCellCanvas extends StatelessWidget {
+  const _GalvanicCellCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _GalvanicCellPainter()));
+}
+
+class _GalvanicCellPainter extends CustomPainter {
+  const _GalvanicCellPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+
+    // Two beakers (left ZnSO4, right CuSO4)
+    for (final bx in [30.0, 174.0]) {
+      final beaker = RRect.fromRectAndRadius(Rect.fromLTWH(bx * sx, 68 * sy, 96 * sx, 76 * sy), const Radius.circular(6));
+      canvas.drawRRect(beaker, Paint()..color = const Color(0xFF60A5FA).withValues(alpha: 0.16));
+      canvas.drawRRect(beaker, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 1.8);
+    }
+
+    // Zinc anode (-) & Copper cathode (+) rods
+    canvas.drawRect(Rect.fromLTWH(52 * sx, 46 * sy, 14 * sx, 80 * sy), Paint()..color = const Color(0xFF94A3B8));
+    canvas.drawRect(Rect.fromLTWH(234 * sx, 46 * sy, 14 * sx, 80 * sy), Paint()..color = const Color(0xFFFF7A2F));
+
+    // Inverted U-tube Salt Bridge
+    final bridge = Path()
+      ..moveTo(106 * sx, 108 * sy)
+      ..lineTo(106 * sx, 54 * sy)
+      ..lineTo(194 * sx, 54 * sy)
+      ..lineTo(194 * sx, 108 * sy);
+    canvas.drawPath(bridge, Paint()..color = const Color(0xFF34D399)..style = PaintingStyle.stroke..strokeWidth = 8..strokeJoin = StrokeJoin.round);
+
+    // External circuit wire + Voltmeter V
+    canvas.drawLine(Offset(59 * sx, 46 * sy), Offset(59 * sx, 22 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 2.0);
+    canvas.drawLine(Offset(59 * sx, 22 * sy), Offset(241 * sx, 22 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 2.0);
+    canvas.drawLine(Offset(241 * sx, 22 * sy), Offset(241 * sx, 46 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 2.0);
+    canvas.drawCircle(Offset(150 * sx, 22 * sy), 12 * math.min(sx, sy), Paint()..color = const Color(0xFF0F131A));
+    canvas.drawCircle(Offset(150 * sx, 22 * sy), 12 * math.min(sx, sy), Paint()..color = const Color(0xFFFBBF24)..style = PaintingStyle.stroke..strokeWidth = 1.8);
+
+    _bioTxt(canvas, 'V', Offset(150 * sx, 22 * sy), const Color(0xFFFBBF24), 9.5, bold: true);
+    _bioTxt(canvas, 'e⁻ flow →', Offset(104 * sx, 12 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
+    _bioTxt(canvas, 'Salt Bridge (KCl)', Offset(150 * sx, 43 * sy), const Color(0xFF34D399), 8.2, bold: true);
+    _bioTxt(canvas, 'Zn (-)\nAnode', Offset(59 * sx, 155 * sy), Colors.white, 8.2, bold: true);
+    _bioTxt(canvas, 'ZnSO₄', Offset(84 * sx, 130 * sy), const Color(0xFF93C5FD), 8.2);
+    _bioTxt(canvas, 'Cu (+)\nCathode', Offset(241 * sx, 155 * sy), const Color(0xFFFFA66B), 8.2, bold: true);
+    _bioTxt(canvas, 'CuSO₄', Offset(214 * sx, 130 * sy), const Color(0xFF93C5FD), 8.2);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ProjectileCanvas extends StatelessWidget {
+  const _ProjectileCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _ProjectilePainter()));
+}
+
+class _ProjectilePainter extends CustomPainter {
+  const _ProjectilePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final ox = 34 * sx;
+    final oy = 142 * sy;
+
+    canvas.drawLine(Offset(ox, 20 * sy), Offset(ox, oy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+    canvas.drawLine(Offset(ox, oy), Offset(280 * sx, oy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+
+    // Parabolic path
+    final traj = Path()
+      ..moveTo(ox, oy)
+      ..quadraticBezierTo(150 * sx, 4 * sy, 266 * sx, oy);
+    canvas.drawPath(traj, Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 2.6);
+
+    // Initial velocity vector u & Hmax line
+    canvas.drawLine(Offset(ox, oy), Offset(86 * sx, 76 * sy), Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.4);
+    canvas.drawLine(Offset(150 * sx, 73 * sy), Offset(150 * sx, oy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 1.4);
+
+    _bioTxt(canvas, 'u', Offset(64 * sx, 94 * sy), const Color(0xFF34D399), 9.5, bold: true);
+    _bioTxt(canvas, 'θ', Offset(54 * sx, 132 * sy), Colors.white, 8.8, bold: true);
+    _bioTxt(canvas, 'Hₘₐₓ = u²sin²θ / 2g', Offset(150 * sx, 56 * sy), const Color(0xFF60A5FA), 8.2, bold: true);
+    _bioTxt(canvas, 'Range R = u²sin2θ / g', Offset(152 * sx, 156 * sy), const Color(0xFFFFA66B), 8.6, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _WheatstoneCanvas extends StatelessWidget {
+  const _WheatstoneCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _WheatstonePainter()));
+}
+
+class _WheatstonePainter extends CustomPainter {
+  const _WheatstonePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final left = Offset(62 * sx, 78 * sy);
+    final top = Offset(150 * sx, 22 * sy);
+    final right = Offset(238 * sx, 78 * sy);
+    final bot = Offset(150 * sx, 134 * sy);
+
+    final wire = Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 2.2;
+    canvas.drawLine(left, top, wire);
+    canvas.drawLine(top, right, wire);
+    canvas.drawLine(left, bot, wire);
+    canvas.drawLine(bot, right, wire);
+    canvas.drawLine(top, bot, Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.0);
+    canvas.drawCircle(Offset(150 * sx, 78 * sy), 12 * math.min(sx, sy), Paint()..color = const Color(0xFF0F131A));
+    canvas.drawCircle(Offset(150 * sx, 78 * sy), 12 * math.min(sx, sy), Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 1.8);
+
+    _bioTxt(canvas, 'G', Offset(150 * sx, 78 * sy), const Color(0xFFFFA66B), 9.5, bold: true);
+    _bioTxt(canvas, 'P', Offset(96 * sx, 42 * sy), Colors.white, 9.5, bold: true);
+    _bioTxt(canvas, 'Q', Offset(204 * sx, 42 * sy), Colors.white, 9.5, bold: true);
+    _bioTxt(canvas, 'R', Offset(96 * sx, 114 * sy), Colors.white, 9.5, bold: true);
+    _bioTxt(canvas, 'S', Offset(204 * sx, 114 * sy), Colors.white, 9.5, bold: true);
+    _bioTxt(canvas, 'Balanced: P / Q = R / S', Offset(150 * sx, 155 * sy), const Color(0xFF34D399), 8.8, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _EnergyProfileCanvas extends StatelessWidget {
+  const _EnergyProfileCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _EnergyProfilePainter()));
+}
+
+class _EnergyProfilePainter extends CustomPainter {
+  const _EnergyProfilePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    canvas.drawLine(Offset(38 * sx, 18 * sy), Offset(38 * sx, 144 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+    canvas.drawLine(Offset(38 * sx, 144 * sy), Offset(282 * sx, 144 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+
+    final curve = Path()
+      ..moveTo(46 * sx, 92 * sy)
+      ..lineTo(86 * sx, 92 * sy)
+      ..cubicTo(118 * sx, 92 * sy, 126 * sx, 28 * sy, 152 * sx, 28 * sy)
+      ..cubicTo(178 * sx, 28 * sy, 190 * sx, 124 * sy, 224 * sx, 124 * sy)
+      ..lineTo(270 * sx, 124 * sy);
+    canvas.drawPath(curve, Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 2.6);
+
+    canvas.drawLine(Offset(152 * sx, 28 * sy), Offset(152 * sx, 92 * sy), Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6);
+    canvas.drawLine(Offset(214 * sx, 92 * sy), Offset(214 * sx, 124 * sy), Paint()..color = const Color(0xFF34D399)..strokeWidth = 1.8);
+
+    _bioTxt(canvas, 'Reactants', Offset(66 * sx, 80 * sy), Colors.white, 8.4, bold: true);
+    _bioTxt(canvas, 'Transition State ‡', Offset(152 * sx, 16 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
+    _bioTxt(canvas, 'Eₐ', Offset(164 * sx, 60 * sy), const Color(0xFFFBBF24), 9.2, bold: true);
+    _bioTxt(canvas, 'ΔH', Offset(228 * sx, 108 * sy), const Color(0xFF34D399), 8.8, bold: true);
+    _bioTxt(canvas, 'Products', Offset(248 * sx, 112 * sy), const Color(0xFF34D399), 8.4, bold: true);
+    _bioTxt(canvas, 'Reaction Coordinate →', Offset(160 * sx, 157 * sy), Colors.white70, 8.2);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _BenzeneCanvas extends StatelessWidget {
+  const _BenzeneCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _BenzenePainter()));
+}
+
+class _BenzenePainter extends CustomPainter {
+  const _BenzenePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = math.min(size.width, size.height) * 0.34;
+    final path = Path();
+    for (int i = 0; i < 6; i++) {
+      final a = (i * 60 - 90) * math.pi / 180;
+      final pt = Offset(c.dx + r * math.cos(a), c.dy + r * math.sin(a));
+      if (i == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 2.6);
+    canvas.drawCircle(c, r * 0.58, Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 2.0);
+    _bioTxt(canvas, 'C₆H₆', c, Colors.white, 11, bold: true);
+    _bioTxt(canvas, 'sp² Hybridised • Planar • 6 π e⁻', Offset(c.dx, size.height - 12), const Color(0xFF34D399), 8.8, bold: true);
+  }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
