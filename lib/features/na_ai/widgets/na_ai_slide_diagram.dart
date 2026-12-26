@@ -26,7 +26,6 @@ class NaAiSlideDiagram extends StatelessWidget {
       'taxonomic_hierarchy',
       'binomial_nomenclature',
       'living_characteristics_flowchart',
-      'chloroplast_structure',
       'photosynthesis_light_dark_reaction',
     };
     if (resolvedDiagId != null && validBioSvgIds.contains(resolvedDiagId)) {
@@ -34,7 +33,36 @@ class NaAiSlideDiagram extends StatelessWidget {
     }
 
     Widget body;
-    switch (type) {
+    final bioSwitchKey = resolvedDiagId ?? type;
+    switch (bioSwitchKey) {
+      case 'nephron':
+        body = const _NephronCanvas();
+        break;
+      case 'human_heart':
+      case 'heart':
+      case 'cardiac_cycle':
+        body = const _HeartCanvas();
+        break;
+      case 'neuron':
+      case 'synapse':
+        body = const _NeuronCanvas();
+        break;
+      case 'chloroplast':
+      case 'chloroplast_structure':
+        body = const _ChloroplastBioCanvas();
+        break;
+      case 'mitochondria':
+      case 'mitochondrion':
+        body = const _MitochondriaCanvas();
+        break;
+      case 'dna_replication':
+      case 'replication_fork':
+        body = const _DnaReplicationCanvas();
+        break;
+      case 'antibody':
+      case 'igg':
+        body = const _AntibodyCanvas();
+        break;
       case 'scene':
       case 'schematic':
       case 'apparatus':
@@ -200,6 +228,12 @@ class _ScenePainter extends CustomPainter {
     final sx = size.width / 300.0;
     final sy = size.height / 170.0;
     final sMin = math.min(sx, sy);
+    final queuedLabels = <({String txt, Offset pos, Color col, double size, double maxW, bool pill})>[];
+
+    void queueLabel(String txt, Offset pos, Color col, double fSize, {double maxWidth = 200, bool pill = false}) {
+      if (txt.trim().isEmpty) return;
+      queuedLabels.add((txt: txt.trim(), pos: pos, col: col, size: fSize, maxW: maxWidth, pill: pill));
+    }
 
     for (final el in elements) {
       final shape = (el['shape'] ?? el['type'] ?? '').toString().toLowerCase();
@@ -231,17 +265,13 @@ class _ScenePainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = strokeW,
           );
-          if (label.isNotEmpty) {
-            _paintLabel(
-              canvas,
-              label,
-              Offset(x + w / 2, y + h / 2),
-              darkBoard ? Colors.white : const Color(0xFF1E293B),
-              9.5,
-              centered: true,
-              maxWidth: w - 6,
-            );
-          }
+          queueLabel(
+            label,
+            Offset(x + w / 2, y + h / 2),
+            darkBoard ? Colors.white : const Color(0xFF1E293B),
+            9.5,
+            maxWidth: math.max(36.0, w - 6),
+          );
           break;
 
         case 'band':
@@ -251,9 +281,7 @@ class _ScenePainter extends CustomPainter {
           final h = _num(el['h'], 18) * sy;
           final rr = RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(3));
           canvas.drawRRect(rr, Paint()..color = col);
-          if (label.isNotEmpty) {
-            _paintLabel(canvas, label, Offset(x + w / 2, y + h + 8), col, 8.5, centered: true);
-          }
+          queueLabel(label, Offset(x + w / 2, y + h + 10), col, 8.5, pill: true);
           break;
 
         case 'circle':
@@ -271,17 +299,13 @@ class _ScenePainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = strokeW,
           );
-          if (label.isNotEmpty) {
-            _paintLabel(
-              canvas,
-              label,
-              Offset(cx, cy),
-              darkBoard ? Colors.white : const Color(0xFF1E293B),
-              9.5,
-              centered: true,
-              maxWidth: r * 1.8,
-            );
-          }
+          queueLabel(
+            label,
+            Offset(cx, cy),
+            darkBoard ? Colors.white : const Color(0xFF1E293B),
+            9.5,
+            maxWidth: math.max(36.0, r * 1.8),
+          );
           break;
 
         case 'oval':
@@ -301,17 +325,13 @@ class _ScenePainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = strokeW,
           );
-          if (label.isNotEmpty) {
-            _paintLabel(
-              canvas,
-              label,
-              Offset(cx, cy),
-              darkBoard ? Colors.white : const Color(0xFF1E293B),
-              9.5,
-              centered: true,
-              maxWidth: rx * 1.7,
-            );
-          }
+          queueLabel(
+            label,
+            Offset(cx, cy),
+            darkBoard ? Colors.white : const Color(0xFF1E293B),
+            9.5,
+            maxWidth: math.max(36.0, rx * 1.7),
+          );
           break;
 
         case 'polygon':
@@ -346,16 +366,13 @@ class _ScenePainter extends CustomPainter {
                   ..style = PaintingStyle.stroke
                   ..strokeWidth = strokeW,
               );
-              if (label.isNotEmpty) {
-                _paintLabel(
-                  canvas,
-                  label,
-                  Offset(sumX / cnt, sumY / cnt),
-                  darkBoard ? Colors.white : const Color(0xFF1E293B),
-                  9.5,
-                  centered: true,
-                );
-              }
+              queueLabel(
+                label,
+                Offset(sumX / cnt, sumY / cnt),
+                darkBoard ? Colors.white : const Color(0xFF1E293B),
+                9.5,
+                pill: true,
+              );
             }
           }
           break;
@@ -403,9 +420,7 @@ class _ScenePainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = strokeW,
           );
-          if (label.isNotEmpty) {
-            _paintLabel(canvas, label, Offset((x1 + x2) / 2, y1 - amp - 10), col, 9.5, centered: true, bold: true);
-          }
+          queueLabel(label, Offset((x1 + x2) / 2, y1 - amp - 12), col, 9.5, pill: true);
           break;
 
         case 'line':
@@ -433,30 +448,23 @@ class _ScenePainter extends CustomPainter {
               Paint()..color = col,
             );
           }
-          if (label.isNotEmpty) {
-            _paintLabel(
-              canvas,
-              label,
-              Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2 - 10),
-              col,
-              9.5,
-              centered: true,
-              bold: true,
-            );
-          }
+          final isMostlyVertical = (p2.dx - p1.dx).abs() < (p2.dy - p1.dy).abs();
+          final lblOffset = isMostlyVertical
+              ? Offset((p1.dx + p2.dx) / 2 + 18, (p1.dy + p2.dy) / 2)
+              : Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2 - 12);
+          queueLabel(label, lblOffset, col, 9.2, maxWidth: 110, pill: true);
           break;
 
         case 'curve':
-          final rawPts = (el['points'] as List? ?? []).whereType<List>().toList();
-          if (rawPts.length >= 2) {
+          final rawPts = (el['points'] as List? ?? []);
+          final pts = rawPts.map((pt) => _toOffset(pt, sx, sy)).whereType<Offset>().toList();
+          if (pts.length >= 2) {
             final path = Path();
-            for (int i = 0; i < rawPts.length; i++) {
-              final px = _num(rawPts[i][0], 0) * sx;
-              final py = _num(rawPts[i][1], 0) * sy;
+            for (int i = 0; i < pts.length; i++) {
               if (i == 0) {
-                path.moveTo(px, py);
+                path.moveTo(pts[i].dx, pts[i].dy);
               } else {
-                path.lineTo(px, py);
+                path.lineTo(pts[i].dx, pts[i].dy);
               }
             }
             canvas.drawPath(
@@ -466,10 +474,8 @@ class _ScenePainter extends CustomPainter {
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = strokeW,
             );
-            if (label.isNotEmpty) {
-              final mid = rawPts[rawPts.length ~/ 2];
-              _paintLabel(canvas, label, Offset(_num(mid[0], 150) * sx, _num(mid[1], 60) * sy - 10), col, 9.5, centered: true, bold: true);
-            }
+            final mid = pts[pts.length ~/ 2];
+            queueLabel(label, Offset(mid.dx, mid.dy - 12), col, 9.2, maxWidth: 110, pill: true);
           }
           break;
 
@@ -477,10 +483,49 @@ class _ScenePainter extends CustomPainter {
         case 'label':
           final x = _num(el['x'], 150) * sx;
           final y = _num(el['y'], 20) * sy;
-          final fSize = _num(el['size'], 10.0);
-          _paintLabel(canvas, label, Offset(x, y), col, fSize, centered: true, bold: el['bold'] != false);
+          final fSize = _num(el['size'], 9.8).clamp(8.0, 12.5);
+          queueLabel(label, Offset(x, y), col, fSize, maxWidth: 145, pill: true);
           break;
       }
+    }
+
+    // Pass 2: Draw labels with dark backdrop pills and collision nudging so text never overlaps lines or other labels
+    final placedRects = <Rect>[];
+    for (final item in queuedLabels) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: item.txt,
+          style: TextStyle(
+            color: item.col,
+            fontSize: item.size,
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+          ),
+        ),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: item.maxW.clamp(36.0, 220.0));
+
+      final cx = item.pos.dx.clamp(tp.width / 2 + 4.0, math.max(tp.width / 2 + 4.0, size.width - tp.width / 2 - 4.0)).toDouble();
+      final cy = item.pos.dy.clamp(tp.height / 2 + 3.0, math.max(tp.height / 2 + 3.0, size.height - tp.height / 2 - 3.0)).toDouble();
+      Rect box = Rect.fromCenter(center: Offset(cx, cy), width: tp.width + 8, height: tp.height + 4);
+
+      if (item.pill) {
+        for (int tries = 0; tries < 6; tries++) {
+          if (!placedRects.any((r) => r.overlaps(box))) break;
+          final stepY = (tries.isEven ? 1 : -1) * ((tries ~/ 2) + 1) * (tp.height + 6);
+          final candY = (cy + stepY).clamp(tp.height / 2 + 3.0, math.max(tp.height / 2 + 3.0, size.height - tp.height / 2 - 3.0)).toDouble();
+          box = Rect.fromCenter(center: Offset(cx, candY), width: tp.width + 8, height: tp.height + 4);
+        }
+      }
+      placedRects.add(box);
+      if (item.pill) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(box, const Radius.circular(4)),
+          Paint()..color = (darkBoard ? const Color(0xFF0F131A) : Colors.white).withValues(alpha: 0.90),
+        );
+      }
+      tp.paint(canvas, Offset(box.left + 4, box.top + 2));
     }
   }
 
@@ -494,33 +539,6 @@ class _ScenePainter extends CustomPainter {
       canvas.drawLine(p1 + dir * d, p1 + dir * end, paint);
       d += 9;
     }
-  }
-
-  void _paintLabel(
-    Canvas canvas,
-    String txt,
-    Offset pos,
-    Color col,
-    double size, {
-    bool centered = false,
-    bool bold = false,
-    double maxWidth = 220,
-  }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: txt,
-        style: TextStyle(
-          color: col,
-          fontSize: size,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-          height: 1.15,
-        ),
-      ),
-      textAlign: centered ? TextAlign.center : TextAlign.left,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: maxWidth.clamp(30.0, 260.0));
-    final offset = centered ? Offset(pos.dx - tp.width / 2, pos.dy - tp.height / 2) : pos;
-    tp.paint(canvas, offset);
   }
 
   @override
@@ -642,17 +660,379 @@ class _PcrCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _FlowchartCanvas(
-      darkBoard: darkBoard,
-      diagram: {
-        'steps': [
-          {'label': '1. Denaturation (~94°C)', 'sub': 'dsDNA separates into two single strands'},
-          {'label': '2. Annealing (~54°C)', 'sub': '2 sets of primers bind to 3\' ends'},
-          {'label': '3. Extension (~72°C, Taq Polymerase)', 'sub': 'Thermus aquaticus enzyme synthesizes new DNA (1 billion copies)'},
-        ],
-      },
+    return AspectRatio(
+      aspectRatio: 300 / 168,
+      child: CustomPaint(painter: _PcrPainter()),
     );
   }
+}
+
+class _PcrPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final blue = Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 2.4..strokeCap = StrokeCap.round;
+    final orange = Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.2..strokeCap = StrokeCap.round;
+    final green = Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.2..strokeCap = StrokeCap.round;
+
+    // Stage 1: dsDNA -> Denaturation 94°C
+    _lbl(canvas, 'dsDNA', Offset(50 * sx, 14 * sy), Colors.white, 9.5, bold: true);
+    canvas.drawLine(Offset(20 * sx, 28 * sy), Offset(82 * sx, 28 * sy), blue);
+    canvas.drawLine(Offset(20 * sx, 34 * sy), Offset(82 * sx, 34 * sy), blue);
+    _lbl(canvas, '1. Denaturation (94°C)', Offset(190 * sx, 31 * sy), const Color(0xFFFF7A2F), 9.5, bold: true);
+
+    // Stage 2: Separated strands + Primers annealing 54°C
+    canvas.drawLine(Offset(20 * sx, 68 * sy), Offset(82 * sx, 68 * sy), blue);
+    canvas.drawLine(Offset(20 * sx, 92 * sy), Offset(82 * sx, 92 * sy), blue);
+    canvas.drawLine(Offset(20 * sx, 74 * sy), Offset(42 * sx, 74 * sy), orange); // forward primer
+    canvas.drawLine(Offset(60 * sx, 86 * sy), Offset(82 * sx, 86 * sy), orange); // reverse primer
+    _lbl(canvas, 'Primers', Offset(51 * sx, 80 * sy), const Color(0xFFFFA66B), 8.2);
+    _lbl(canvas, '2. Annealing (54°C)', Offset(190 * sx, 80 * sy), const Color(0xFF60A5FA), 9.5, bold: true);
+
+    // Stage 3: Taq polymerase extension 72°C -> 2 dsDNA copies
+    canvas.drawLine(Offset(20 * sx, 122 * sy), Offset(82 * sx, 122 * sy), blue);
+    canvas.drawLine(Offset(20 * sx, 128 * sy), Offset(82 * sx, 128 * sy), green);
+    canvas.drawLine(Offset(20 * sx, 144 * sy), Offset(82 * sx, 144 * sy), green);
+    canvas.drawLine(Offset(20 * sx, 150 * sy), Offset(82 * sx, 150 * sy), blue);
+    _lbl(canvas, '3. Extension (72°C, Taq pol)', Offset(190 * sx, 130 * sy), const Color(0xFF34D399), 9.5, bold: true);
+    _lbl(canvas, '30 cycles → ~1 billion DNA copies', Offset(190 * sx, 150 * sy), Colors.white70, 8.8);
+
+    // Vertical stage arrows
+    for (final y in [43.0, 99.0]) {
+      canvas.drawLine(Offset(51 * sx, y * sy), Offset(51 * sx, (y + 15) * sy), orange);
+    }
+  }
+
+  void _lbl(Canvas canvas, String t, Offset c, Color col, double s, {bool bold = false}) {
+    final tp = TextPainter(
+      text: TextSpan(text: t, style: TextStyle(color: col, fontSize: s, fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(c.dx - tp.width / 2, c.dy - tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+void _bioTxt(Canvas canvas, String t, Offset center, Color col, double size, {bool bold = false}) {
+  final tp = TextPainter(
+    text: TextSpan(text: t, style: TextStyle(color: col, fontSize: size, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, height: 1.1)),
+    textAlign: TextAlign.center,
+    textDirection: TextDirection.ltr,
+  )..layout(maxWidth: 110);
+  tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+}
+
+class _NephronCanvas extends StatelessWidget {
+  const _NephronCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _NephronPainter()));
+}
+
+class _NephronPainter extends CustomPainter {
+  const _NephronPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+
+    // Cortical vs Medullary divider line
+    canvas.drawLine(Offset(12 * sx, 84 * sy), Offset(288 * sx, 84 * sy), Paint()..color = Colors.white24..strokeWidth = 1.0);
+    _bioTxt(canvas, 'Cortex', Offset(266 * sx, 74 * sy), Colors.white54, 8.2);
+    _bioTxt(canvas, 'Medulla', Offset(266 * sx, 94 * sy), Colors.white54, 8.2);
+
+    // Bowman's capsule (C-shaped cup on top left)
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(58 * sx, 44 * sy), radius: 22 * math.min(sx, sy)),
+      -2.2,
+      4.4,
+      false,
+      Paint()..color = const Color(0xFFFBBF24)..style = PaintingStyle.stroke..strokeWidth = 3.2,
+    );
+    // Glomerulus capillary tuft inside capsule
+    canvas.drawCircle(Offset(56 * sx, 44 * sy), 11 * math.min(sx, sy), Paint()..color = const Color(0xFFFF5E5E).withValues(alpha: 0.45));
+    canvas.drawCircle(Offset(56 * sx, 44 * sy), 11 * math.min(sx, sy), Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 1.8);
+    // Afferent & Efferent arterioles
+    canvas.drawLine(Offset(16 * sx, 38 * sy), Offset(46 * sx, 38 * sy), Paint()..color = const Color(0xFFFF5E5E)..strokeWidth = 2.4);
+    canvas.drawLine(Offset(46 * sx, 50 * sy), Offset(22 * sx, 54 * sy), Paint()..color = const Color(0xFFFB7185)..strokeWidth = 1.6);
+
+    // Tubular pathway: PCT -> Descending Loop -> Hairpin -> Ascending Loop -> DCT -> Collecting Duct
+    final tubule = Path()
+      ..moveTo(77 * sx, 44 * sy)
+      ..cubicTo(98 * sx, 22 * sy, 114 * sx, 68 * sy, 128 * sx, 48 * sy) // PCT convolution
+      ..lineTo(132 * sx, 140 * sy) // Descending limb (thin)
+      ..quadraticBezierTo(148 * sx, 158 * sy, 166 * sx, 140 * sy) // Hairpin turn
+      ..lineTo(170 * sx, 54 * sy) // Ascending limb
+      ..cubicTo(186 * sx, 32 * sy, 206 * sx, 68 * sy, 226 * sx, 46 * sy); // DCT
+    canvas.drawPath(tubule, Paint()..color = const Color(0xFFFFA66B)..style = PaintingStyle.stroke..strokeWidth = 3.2..strokeCap = StrokeCap.round);
+
+    // Collecting duct
+    canvas.drawLine(Offset(226 * sx, 26 * sy), Offset(226 * sx, 152 * sy), Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 4.5..strokeCap = StrokeCap.round);
+
+    _bioTxt(canvas, "Bowman's\nCapsule", Offset(48 * sx, 16 * sy), const Color(0xFFFBBF24), 8.2, bold: true);
+    _bioTxt(canvas, 'Glomerulus', Offset(48 * sx, 74 * sy), const Color(0xFFFF5E5E), 8.2, bold: true);
+    _bioTxt(canvas, 'PCT', Offset(112 * sx, 24 * sy), const Color(0xFFFFA66B), 8.8, bold: true);
+    _bioTxt(canvas, 'Loop of Henle', Offset(149 * sx, 122 * sy), const Color(0xFF34D399), 8.5, bold: true);
+    _bioTxt(canvas, 'DCT', Offset(196 * sx, 24 * sy), const Color(0xFFFFA66B), 8.8, bold: true);
+    _bioTxt(canvas, 'Collecting\nDuct', Offset(256 * sx, 128 * sy), const Color(0xFF60A5FA), 8.4, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _HeartCanvas extends StatelessWidget {
+  const _HeartCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _HeartPainter()));
+}
+
+class _HeartPainter extends CustomPainter {
+  const _HeartPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+
+    // Right side (Deoxygenated - Blue)
+    final rightHeart = Path()
+      ..moveTo(150 * sx, 44 * sy)
+      ..cubicTo(98 * sx, 24 * sy, 82 * sx, 84 * sy, 146 * sx, 148 * sy)
+      ..close();
+    canvas.drawPath(rightHeart, Paint()..color = const Color(0xFF3B82F6).withValues(alpha: 0.28));
+    canvas.drawPath(rightHeart, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 2.4);
+
+    // Left side (Oxygenated - Red)
+    final leftHeart = Path()
+      ..moveTo(150 * sx, 44 * sy)
+      ..cubicTo(202 * sx, 24 * sy, 218 * sx, 84 * sy, 152 * sx, 148 * sy)
+      ..close();
+    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFEF4444).withValues(alpha: 0.28));
+    canvas.drawPath(leftHeart, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 2.4);
+
+    // Inter-atrial / inter-ventricular horizontal valve line + Aorta arch
+    canvas.drawLine(Offset(102 * sx, 82 * sy), Offset(198 * sx, 82 * sy), Paint()..color = Colors.white54..strokeWidth = 1.6);
+    canvas.drawArc(Rect.fromLTWH(132 * sx, 14 * sy, 48 * sx, 34 * sy), math.pi, math.pi, false, Paint()..color = const Color(0xFFFF5E5E)..style = PaintingStyle.stroke..strokeWidth = 3.2);
+
+    _bioTxt(canvas, 'Aorta (to Body)', Offset(156 * sx, 10 * sy), const Color(0xFFFF5E5E), 8.6, bold: true);
+    _bioTxt(canvas, 'RA', Offset(126 * sx, 64 * sy), const Color(0xFF93C5FD), 10, bold: true);
+    _bioTxt(canvas, 'RV', Offset(132 * sx, 106 * sy), const Color(0xFF93C5FD), 10, bold: true);
+    _bioTxt(canvas, 'LA', Offset(174 * sx, 64 * sy), const Color(0xFFFCA5A5), 10, bold: true);
+    _bioTxt(canvas, 'LV', Offset(168 * sx, 106 * sy), const Color(0xFFFCA5A5), 10, bold: true);
+    _bioTxt(canvas, 'Vena Cava\n(Deoxygenated)', Offset(48 * sx, 64 * sy), const Color(0xFF60A5FA), 8.2);
+    _bioTxt(canvas, 'Pulmonary Vein\n(Oxygenated)', Offset(250 * sx, 64 * sy), const Color(0xFFFF5E5E), 8.2);
+    _bioTxt(canvas, 'Septum', Offset(150 * sx, 157 * sy), Colors.white70, 8.2);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _NeuronCanvas extends StatelessWidget {
+  const _NeuronCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _NeuronPainter()));
+}
+
+class _NeuronPainter extends CustomPainter {
+  const _NeuronPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final c = Offset(66 * sx, 84 * sy);
+
+    // Dendrite branches around Soma
+    final dendPaint = Paint()..color = const Color(0xFFFFA66B)..strokeWidth = 2.0..strokeCap = StrokeCap.round;
+    for (final ang in [-2.5, -1.9, -1.3, 1.3, 1.9, 2.5]) {
+      final p1 = Offset(c.dx + 18 * math.cos(ang) * sx, c.dy + 18 * math.sin(ang) * sy);
+      final p2 = Offset(c.dx + 36 * math.cos(ang) * sx, c.dy + 36 * math.sin(ang) * sy);
+      canvas.drawLine(p1, p2, dendPaint);
+      canvas.drawLine(p2, Offset(p2.dx + 8 * math.cos(ang - 0.4) * sx, p2.dy + 8 * math.sin(ang - 0.4) * sy), dendPaint);
+    }
+
+    // Cell body (Cyton) + Nucleus
+    canvas.drawCircle(c, 22 * math.min(sx, sy), Paint()..color = const Color(0xFFFF7A2F).withValues(alpha: 0.25));
+    canvas.drawCircle(c, 22 * math.min(sx, sy), Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 2.2);
+    canvas.drawCircle(c, 8 * math.min(sx, sy), Paint()..color = const Color(0xFFA78BFA));
+
+    // Axon shaft
+    canvas.drawLine(Offset(88 * sx, 84 * sy), Offset(246 * sx, 84 * sy), Paint()..color = const Color(0xFFFFA66B)..strokeWidth = 2.8);
+
+    // Myelin sheath segments (Schwann cells) separated by Nodes of Ranvier
+    for (int i = 0; i < 4; i++) {
+      final mx = (100 + i * 36) * sx;
+      final rr = RRect.fromRectAndRadius(Rect.fromLTWH(mx, 73 * sy, 28 * sx, 22 * sy), const Radius.circular(8));
+      canvas.drawRRect(rr, Paint()..color = const Color(0xFF60A5FA).withValues(alpha: 0.30));
+      canvas.drawRRect(rr, Paint()..color = const Color(0xFF60A5FA)..style = PaintingStyle.stroke..strokeWidth = 1.6);
+    }
+
+    // Axon terminals & Synaptic knobs
+    for (final dy in [-24.0, 0.0, 24.0]) {
+      final end = Offset(276 * sx, (84 + dy) * sy);
+      canvas.drawLine(Offset(246 * sx, 84 * sy), end, dendPaint);
+      canvas.drawCircle(end, 4 * math.min(sx, sy), Paint()..color = const Color(0xFF34D399));
+    }
+
+    _bioTxt(canvas, 'Dendrites', Offset(32 * sx, 28 * sy), const Color(0xFFFFA66B), 8.5, bold: true);
+    _bioTxt(canvas, 'Cyton + Nucleus', Offset(66 * sx, 122 * sy), Colors.white, 8.5, bold: true);
+    _bioTxt(canvas, 'Myelin Sheath', Offset(152 * sx, 54 * sy), const Color(0xFF60A5FA), 8.5, bold: true);
+    _bioTxt(canvas, 'Node of Ranvier', Offset(164 * sx, 110 * sy), Colors.white70, 8.2);
+    _bioTxt(canvas, 'Synaptic\nKnobs', Offset(268 * sx, 38 * sy), const Color(0xFF34D399), 8.4, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ChloroplastBioCanvas extends StatelessWidget {
+  const _ChloroplastBioCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _ChloroplastPainter()));
+}
+
+class _ChloroplastPainter extends CustomPainter {
+  const _ChloroplastPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    // Double membrane oval
+    final outer = Rect.fromCenter(center: Offset(150 * sx, 84 * sy), width: 256 * sx, height: 112 * sy);
+    final inner = Rect.fromCenter(center: Offset(150 * sx, 84 * sy), width: 242 * sx, height: 98 * sy);
+    canvas.drawOval(outer, Paint()..color = const Color(0xFF10B981).withValues(alpha: 0.14));
+    canvas.drawOval(outer, Paint()..color = const Color(0xFF34D399)..style = PaintingStyle.stroke..strokeWidth = 2.4);
+    canvas.drawOval(inner, Paint()..color = const Color(0xFF34D399)..style = PaintingStyle.stroke..strokeWidth = 1.4);
+
+    // Stroma lamellae
+    canvas.drawLine(Offset(76 * sx, 84 * sy), Offset(224 * sx, 84 * sy), Paint()..color = const Color(0xFFA7F3D0)..strokeWidth = 2.0);
+    // Stacked Thylakoid Grana coins
+    for (final gx in [86.0, 150.0, 214.0]) {
+      for (int j = -2; j <= 2; j++) {
+        final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(gx * sx, (84 + j * 9) * sy), width: 32 * sx, height: 6 * sy), const Radius.circular(3));
+        canvas.drawRRect(r, Paint()..color = const Color(0xFF10B981));
+      }
+    }
+    _bioTxt(canvas, 'Outer & Inner Membrane', Offset(150 * sx, 16 * sy), const Color(0xFF6EE7B7), 8.6, bold: true);
+    _bioTxt(canvas, 'Grana (Light Reaction)', Offset(86 * sx, 152 * sy), const Color(0xFF34D399), 8.5, bold: true);
+    _bioTxt(canvas, 'Stroma (Calvin Cycle)', Offset(214 * sx, 152 * sy), const Color(0xFFA78BFA), 8.5, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _MitochondriaCanvas extends StatelessWidget {
+  const _MitochondriaCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _MitochondriaPainter()));
+}
+
+class _MitochondriaPainter extends CustomPainter {
+  const _MitochondriaPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final outer = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(150 * sx, 84 * sy), width: 252 * sx, height: 108 * sy), const Radius.circular(52));
+    canvas.drawRRect(outer, Paint()..color = const Color(0xFFFF7A2F).withValues(alpha: 0.14));
+    canvas.drawRRect(outer, Paint()..color = const Color(0xFFFF7A2F)..style = PaintingStyle.stroke..strokeWidth = 2.6);
+
+    // Folded inner membrane Cristae
+    final cristae = Path()
+      ..moveTo(42 * sx, 84 * sy)
+      ..lineTo(66 * sx, 54 * sy)
+      ..lineTo(82 * sx, 114 * sy)
+      ..lineTo(106 * sx, 46 * sy)
+      ..lineTo(126 * sx, 120 * sy)
+      ..lineTo(150 * sx, 46 * sy)
+      ..lineTo(174 * sx, 120 * sy)
+      ..lineTo(196 * sx, 46 * sy)
+      ..lineTo(216 * sx, 114 * sy)
+      ..lineTo(234 * sx, 56 * sy)
+      ..lineTo(258 * sx, 84 * sy);
+    canvas.drawPath(cristae, Paint()..color = const Color(0xFFFBBF24)..style = PaintingStyle.stroke..strokeWidth = 2.2..strokeJoin = StrokeJoin.round);
+
+    _bioTxt(canvas, 'Outer Membrane', Offset(150 * sx, 18 * sy), const Color(0xFFFFA66B), 8.6, bold: true);
+    _bioTxt(canvas, 'Cristae (F₀-F₁ ATP Synthase)', Offset(104 * sx, 152 * sy), const Color(0xFFFBBF24), 8.5, bold: true);
+    _bioTxt(canvas, 'Matrix (Krebs Cycle)', Offset(228 * sx, 152 * sy), const Color(0xFF60A5FA), 8.5, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _DnaReplicationCanvas extends StatelessWidget {
+  const _DnaReplicationCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _DnaReplicationPainter()));
+}
+
+class _DnaReplicationPainter extends CustomPainter {
+  const _DnaReplicationPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final parent = Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 2.6..strokeCap = StrokeCap.round;
+    final lead = Paint()..color = const Color(0xFF34D399)..strokeWidth = 2.6..strokeCap = StrokeCap.round;
+    final lag = Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 2.6..strokeCap = StrokeCap.round;
+
+    // Y-shaped replication fork
+    canvas.drawLine(Offset(150 * sx, 22 * sy), Offset(150 * sx, 76 * sy), parent);
+    canvas.drawLine(Offset(150 * sx, 76 * sy), Offset(54 * sx, 146 * sy), parent);
+    canvas.drawLine(Offset(150 * sx, 76 * sy), Offset(246 * sx, 146 * sy), parent);
+    // Helicase oval at fork
+    canvas.drawOval(Rect.fromCenter(center: Offset(150 * sx, 76 * sy), width: 26 * sx, height: 16 * sy), Paint()..color = const Color(0xFFA78BFA));
+    // Leading strand (continuous)
+    canvas.drawLine(Offset(68 * sx, 146 * sy), Offset(144 * sx, 90 * sy), lead);
+    // Lagging strand (Okazaki fragments)
+    canvas.drawLine(Offset(162 * sx, 94 * sy), Offset(184 * sx, 110 * sy), lag);
+    canvas.drawLine(Offset(194 * sx, 117 * sy), Offset(214 * sx, 132 * sy), lag);
+    canvas.drawLine(Offset(224 * sx, 139 * sy), Offset(240 * sx, 150 * sy), lag);
+
+    _bioTxt(canvas, 'Helicase', Offset(194 * sx, 72 * sy), const Color(0xFFA78BFA), 8.6, bold: true);
+    _bioTxt(canvas, "Leading Strand (5'→3')\nContinuous", Offset(58 * sx, 98 * sy), const Color(0xFF34D399), 8.3, bold: true);
+    _bioTxt(canvas, 'Okazaki Fragments\n(Lagging Strand)', Offset(240 * sx, 98 * sy), const Color(0xFFFF7A2F), 8.3, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _AntibodyCanvas extends StatelessWidget {
+  const _AntibodyCanvas();
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 300 / 168, child: CustomPaint(painter: _AntibodyPainter()));
+}
+
+class _AntibodyPainter extends CustomPainter {
+  const _AntibodyPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 300.0;
+    final sy = size.height / 168.0;
+    final heavy = Paint()..color = const Color(0xFF60A5FA)..strokeWidth = 4.2..strokeCap = StrokeCap.round;
+    final light = Paint()..color = const Color(0xFFFF7A2F)..strokeWidth = 3.4..strokeCap = StrokeCap.round;
+    final bond = Paint()..color = const Color(0xFFFBBF24)..strokeWidth = 1.6;
+
+    // 2 Heavy chains (Y arms)
+    canvas.drawLine(Offset(142 * sx, 142 * sy), Offset(142 * sx, 84 * sy), heavy);
+    canvas.drawLine(Offset(142 * sx, 84 * sy), Offset(98 * sx, 38 * sy), heavy);
+    canvas.drawLine(Offset(158 * sx, 142 * sy), Offset(158 * sx, 84 * sy), heavy);
+    canvas.drawLine(Offset(158 * sx, 84 * sy), Offset(202 * sx, 38 * sy), heavy);
+    // 2 Light chains
+    canvas.drawLine(Offset(124 * sx, 74 * sy), Offset(86 * sx, 36 * sy), light);
+    canvas.drawLine(Offset(176 * sx, 74 * sy), Offset(214 * sx, 36 * sy), light);
+    // Disulfide bridges
+    canvas.drawLine(Offset(142 * sx, 92 * sy), Offset(158 * sx, 92 * sy), bond);
+    canvas.drawLine(Offset(118 * sx, 68 * sy), Offset(128 * sx, 70 * sy), bond);
+    canvas.drawLine(Offset(172 * sx, 70 * sy), Offset(182 * sx, 68 * sy), bond);
+
+    _bioTxt(canvas, 'Antigen-Binding Site', Offset(84 * sx, 20 * sy), const Color(0xFF34D399), 8.6, bold: true);
+    _bioTxt(canvas, 'Light Chain (L)', Offset(62 * sx, 66 * sy), const Color(0xFFFFA66B), 8.4, bold: true);
+    _bioTxt(canvas, 'Heavy Chain (H)', Offset(234 * sx, 66 * sy), const Color(0xFF60A5FA), 8.4, bold: true);
+    _bioTxt(canvas, '-S-S- Disulfide Bonds', Offset(150 * sx, 155 * sy), const Color(0xFFFBBF24), 8.4, bold: true);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _PlasmidCanvas extends StatelessWidget {
@@ -672,20 +1052,20 @@ class _PlasmidPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
-    final r = math.min(size.width, size.height) * 0.34;
+    final r = math.min(size.width * 0.25, size.height * 0.30);
     canvas.drawCircle(
       c,
       r,
       Paint()
         ..color = const Color(0xFF60A5FA)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5,
+        ..strokeWidth = 4.5,
     );
     // ampR & tetR arcs
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
-      -2.5,
-      1.1,
+      -2.55,
+      1.15,
       false,
       Paint()
         ..color = const Color(0xFFFF7A2F)
@@ -694,8 +1074,8 @@ class _PlasmidPainter extends CustomPainter {
     );
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
-      -0.6,
-      1.1,
+      -0.55,
+      1.15,
       false,
       Paint()
         ..color = const Color(0xFF34D399)
@@ -703,11 +1083,11 @@ class _PlasmidPainter extends CustomPainter {
         ..strokeWidth = 7,
     );
 
-    _lbl(canvas, 'pBR322', c, Colors.white, 11.5, bold: true);
-    _lbl(canvas, 'ampᴿ (PstI, PvuI)', Offset(c.dx - r - 42, c.dy - 26), const Color(0xFFFFA66B), 9);
-    _lbl(canvas, 'tetᴿ (BamHI, SalI)', Offset(c.dx + r + 42, c.dy + 6), const Color(0xFF34D399), 9);
-    _lbl(canvas, 'EcoRI / ClaI / HindIII', Offset(c.dx, c.dy - r - 12), const Color(0xFF60A5FA), 9);
-    _lbl(canvas, 'ori  &  rop', Offset(c.dx, c.dy + r + 12), Colors.white70, 9);
+    _lbl(canvas, 'pBR322', c, Colors.white, 11, bold: true);
+    _lbl(canvas, 'ampᴿ\n(PstI, PvuI)', Offset(math.max(38, c.dx - r - 38), c.dy - 14), const Color(0xFFFFA66B), 9);
+    _lbl(canvas, 'tetᴿ\n(BamHI, SalI)', Offset(math.min(size.width - 42, c.dx + r + 38), c.dy + 4), const Color(0xFF34D399), 9);
+    _lbl(canvas, 'EcoRI / ClaI / HindIII', Offset(c.dx, math.max(10, c.dy - r - 14)), const Color(0xFF60A5FA), 9);
+    _lbl(canvas, 'ori  &  rop', Offset(c.dx, math.min(size.height - 10, c.dy + r + 14)), Colors.white70, 9);
   }
 
   void _lbl(Canvas canvas, String txt, Offset center, Color col, double s, {bool bold = false}) {

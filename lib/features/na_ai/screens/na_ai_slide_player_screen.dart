@@ -26,7 +26,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
     this.subject = '',
     this.chapter = '',
     this.mode = 'session',
-    this.language = 'english',
+    this.language = 'hinglish',
     this.studentName = '',
     this.imageBase64,
     this.imageMime,
@@ -233,7 +233,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         subject: widget.subject,
         chapter: widget.chapter,
         mode: widget.mode,
-        language: 'english',
+        language: 'hinglish',
         studentName: widget.studentName,
         localHour: DateTime.now().hour,
         conversationId: widget.conversationId,
@@ -758,7 +758,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                             const SizedBox(height: 4),
                             Text(
                               _clarifying
-                                  ? 'Preparing a clearer Indian English explanation...'
+                                  ? 'Preparing a clearer Hinglish explanation...'
                                   : 'Getting your blackboard lesson ready...',
                               textAlign: TextAlign.center,
                               style: const TextStyle(color: Colors.white70, fontSize: 12.5),
@@ -1193,6 +1193,120 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     );
   }
 
+  Widget _buildNotebookSolvingView(List<NaAiSlidePoint> steps) {
+    final total = steps.length.clamp(1, 20);
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF101520),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x55FF7A2F), width: 1.2),
+      ),
+      child: Stack(
+        children: [
+          // Notebook vertical red margin line
+          Positioned(
+            left: 34,
+            top: 0,
+            bottom: 0,
+            child: Container(width: 1.2, color: const Color(0x55FF5E5E)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (int i = 0; i < steps.length; i++) ...[
+                  Builder(
+                    builder: (context) {
+                      final stepStart = (0.04 + (i * 0.72 / total)).clamp(0.0, 0.80);
+                      final reveal = _audioProgress >= 0.90
+                          ? 1.0
+                          : ((_audioProgress - stepStart) / 0.14).clamp(0.0, 1.0);
+                      final isWriting = reveal > 0.02 && reveal < 0.98 && _isPlaying;
+                      final txt = steps[i].text;
+                      final isAnswer = RegExp(
+                        r'^(final\s*answer|answer|conclusion|therefore|option\s*\(?[a-d]\)?)',
+                        caseSensitive: false,
+                      ).hasMatch(txt.trim());
+
+                      return AnimatedOpacity(
+                        duration: const Duration(milliseconds: 160),
+                        opacity: reveal <= 0.01 ? 0.10 : (0.35 + 0.65 * reveal).clamp(0.0, 1.0),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 7),
+                          padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
+                          decoration: BoxDecoration(
+                            color: isAnswer && reveal > 0.6
+                                ? const Color(0x1E10B981)
+                                : isWriting
+                                    ? const Color(0x1CFF7A2F)
+                                    : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                width: 0.8,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                child: Text(
+                                  '${i + 1}.',
+                                  style: TextStyle(
+                                    color: isAnswer ? const Color(0xFF34D399) : const Color(0xFFFFA66B),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: ClipRect(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: reveal.clamp(0.02, 1.0),
+                                    child: Text(
+                                      txt,
+                                      key: i < 4 ? _targetKeys['point_$i'] : null,
+                                      style: TextStyle(
+                                        color: isAnswer ? const Color(0xFF6EE7B7) : Colors.white,
+                                        fontSize: steps.length >= 4 ? 13.5 : 14.5,
+                                        fontWeight: isAnswer ? FontWeight.w800 : FontWeight.w500,
+                                        height: 1.38,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (isWriting)
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  margin: const EdgeInsets.only(top: 6, left: 6),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Color(0xFFFFA66B),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSlideBody(NaAiSlide slide) {
     final hasDiagram = slide.diagram != null;
     final displayPoints = (slide.points.isEmpty &&
@@ -1321,36 +1435,42 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
                   ),
                   const SizedBox(height: 14),
                 ],
-                for (int i = 0; i < displayPoints.length; i++)
-                  Padding(
-                    padding: EdgeInsets.only(bottom: displayPoints.length >= 4 ? 10 : 16),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 13,
-                          height: 13,
-                          margin: const EdgeInsets.only(top: 4, right: 14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF5A00),
-                            borderRadius: BorderRadius.circular(3.5),
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            displayPoints[i].text,
-                            key: i < 4 ? _targetKeys['point_$i'] : null,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: displayPoints.length >= 4 ? 13.5 : 14.5,
-                              fontWeight: FontWeight.w500,
-                              height: displayPoints.length >= 4 ? 1.35 : 1.45,
+                if ((slide.layout == 'mcq_solve' ||
+                        slide.layout == 'worked_example' ||
+                        slide.layout == 'formula_derivation') &&
+                    displayPoints.isNotEmpty)
+                  _buildNotebookSolvingView(displayPoints)
+                else
+                  for (int i = 0; i < displayPoints.length; i++)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: displayPoints.length >= 4 ? 10 : 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 13,
+                            height: 13,
+                            margin: const EdgeInsets.only(top: 4, right: 14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF5A00),
+                              borderRadius: BorderRadius.circular(3.5),
                             ),
                           ),
-                        ),
-                      ],
+                          Flexible(
+                            child: Text(
+                              displayPoints[i].text,
+                              key: i < 4 ? _targetKeys['point_$i'] : null,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: displayPoints.length >= 4 ? 13.5 : 14.5,
+                                fontWeight: FontWeight.w500,
+                                height: displayPoints.length >= 4 ? 1.35 : 1.45,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 if (slide.equation.isNotEmpty)
                   Container(
                     key: _targetKeys['equation'],

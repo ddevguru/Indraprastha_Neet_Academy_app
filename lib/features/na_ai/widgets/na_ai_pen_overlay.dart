@@ -50,6 +50,8 @@ class NaAiPenOverlay extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final diagRect = targetRects['diagram'];
+    final placedNotes = <Rect>[];
     final noteWidgets = <Widget>[];
     for (final ann in annotations) {
       if (ann.type != 'note' || ann.text.isEmpty) continue;
@@ -63,17 +65,33 @@ class NaAiPenOverlay extends StatelessWidget {
       final color = _resolveColor(ann.color);
 
       double left = rect.left;
-      double top = rect.bottom + 4;
+      double top = rect.bottom + 2;
       if (ann.target.endsWith('_right')) {
-        left = rect.right + 12;
-        top = rect.top + (rect.height - 22) / 2;
+        final candRightLeft = rect.right + 12;
+        final hitsDiagram = diagRect != null && (candRightLeft + 90) > (diagRect.left - 8);
+        if (hitsDiagram) {
+          left = rect.left + 8;
+          top = rect.bottom + 2;
+        } else {
+          left = candRightLeft;
+          top = rect.top + (rect.height - 22) / 2;
+        }
       } else if (ann.target.endsWith('_left')) {
         left = math.max(8.0, rect.left - 18);
-        top = rect.bottom + 4;
+        top = rect.bottom + 2;
       } else if (ann.target.endsWith('_below')) {
         left = rect.left + 4;
-        top = rect.bottom + 6;
+        top = rect.bottom + 4;
       }
+
+      final estBox = Rect.fromLTWH(left, top, math.min(200, ann.text.length * 8.5 + 16), 22);
+      if (diagRect != null && estBox.overlaps(diagRect.inflate(6))) {
+        continue;
+      }
+      if (placedNotes.any((r) => r.overlaps(estBox))) {
+        top += 20;
+      }
+      placedNotes.add(Rect.fromLTWH(left, top, estBox.width, 22));
 
       noteWidgets.add(
         Positioned(

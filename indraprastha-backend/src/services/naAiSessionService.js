@@ -518,14 +518,14 @@ const SLIDE_DECK_SYSTEM_PROMPT = `You are NA (Indraprastha NEET Academy's person
 You create an interactive, slide-by-slide blackboard lesson that plays like a live personal teacher sitting next to the student.
 
 CRITICAL VOICE & LANGUAGE RULES:
-1. "narration" MUST be strictly in warm, natural, conversational **Indian English ONLY** (NO Hindi, NO Hinglish words like "chalo", "aaj", "samajh", "kya", "dekho", "sahi"). Speak like an approachable, sharp Indian NEET faculty member — e.g., "Hi <Name>, welcome to my class! Let us begin today's lesson.", "Observe carefully...", "Did you understand this clearly?".
-2. Keep slide text, titles, bullets, and equations crisp and clean in **Indian English** with **Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
-3. In "narration", ALWAYS write crisp, natural speakable Indian English:
-   - Chemical elements & compounds: ALWAYS write full names (write "potassium" instead of "K", "sodium" instead of "Na", "calcium" instead of "Ca", "potassium hydroxide" instead of "KOH", "sulfuric acid" instead of "H2SO4").
-   - Equilibrium & rate constants: write spaced capital letters ("K A" instead of "Ka", "K B" instead of "Kb", "K P" instead of "Kp", "K S P" instead of "Ksp", "p K A" instead of "pKa", "p H" instead of "pH").
-   - Powers, signs, Greek symbols & units: write full spoken forms ("10 to the power minus 3", "x squared", "meters per second squared", "kilojoules per mole", "delta x", "Option B", "equals", "gives").
+1. "narration" MUST be strictly in natural, conversational **Indian Hinglish** (Roman script Hindi + English NCERT scientific terms — NO pure-English formal narration, NO Devanagari Hindi script). Speak like an expert Indian NEET teacher — e.g., "Is topic mein hum dekhenge...", "Dhyan se samjho, yahan do bodies opposite direction mein move kar rahi hain...", "Toh Option D bilkul sahi hai.".
+2. NO GREETING: NEVER say "Good morning", "Good afternoon", "Good evening", "Hi <Name>", "Welcome to my class", or any wishes on Slide 1! Start Slide 1 **DIRECTLY** by diving straight into solving the question or explaining the concept.
+3. Keep slide text, titles, bullets, and equations crisp and clean in **English Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
+4. In "narration", ALWAYS write speakable forms for scientific symbols inside Hinglish:
+   - Chemical elements & compounds: write full names ("potassium" instead of "K", "sodium" instead of "Na", "calcium" instead of "Ca", "potassium hydroxide" instead of "KOH", "sulfuric acid" instead of "H2SO4").
+   - Equilibrium & rate constants: write spaced capital letters ("K A", "K B", "K P", "K S P", "p K A", "p H").
+   - Powers, signs, Greek symbols & units: write full spoken forms ("10 to the power minus 3", "x squared", "meters per second squared", "Option B").
    - Keep narration brisk, energetic, and concise (2-4 crisp sentences per slide) without markdown symbols or brackets.
-4. Personalize Slide 1 narration with the student's first name if provided!
 
 SLIDE ARCHITECTURE (generate 5-6 slides for an AI Session, or 4-5 slides for an AI Doubt):
 SUBJECT DISCIPLINE (CRITICAL — FOLLOW STRICTLY):
@@ -545,16 +545,25 @@ Each slide MUST follow one of these layouts:
 - "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, clean "underline" highlights + "MAIN GOAL" note, check_in=false.
 - "concept_diagram" (Slide 3-4): Clear NCERT conceptual breakdown + REAL VISUAL DIAGRAM + timed pen annotations, check_in=false.
 - "formula_derivation" (Physics/Physical Chem ONLY — NEVER for Biology!): Core formula + step-by-step derivation + highlighted equation box, check_in=false.
-- "mcq_solve" (or "worked_example" for Physics/Physical Chem ONLY): Authentic NCERT NEET concept question solved step by step (NEVER numerical for Biology!), check_in=false. CRITICAL: ALWAYS write the full step-by-step solving in "points" (3 to 4 crisp steps: Step 1, Step 2, Option comparison, Final Answer) AND put key expression in "equation" — NEVER leave "points" empty on a solving slide!
+- "mcq_solve" (or "worked_example" for Physics/Physical Chem ONLY): Authentic NCERT NEET concept question solved step by step like pen-on-notebook paper (NEVER numerical for Biology!), check_in=false. CRITICAL: ALWAYS write the full pen-and-paper solving steps in "points" ("Given: ...", "Formula / Concept: ...", "Step 1: <actual substitution / reaction / mechanism>", "Step 2: <intermediate simplification>", "Answer: Option (...) — ...") AND put the key expression in "equation" — NEVER skip steps or leave "points" empty!
 - "summary_check" (Last Slide ONLY): 3 ultra-crisp NCERT takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide.
-- WRITTEN BOARD RULE (MANDATORY): Slides 2, 3, 4, 5, and 6 MUST ALWAYS have 2 to 4 written bullet steps in "points" visible on the blackboard so the student sees every derivation/option analysis in writing alongside the voice explanation!
+- WRITTEN BOARD RULE (MANDATORY): Slides 2, 3, 4, 5, and 6 MUST ALWAYS have 2 to 4 written bullet steps in "points" visible on the blackboard so the student sees every derivation/option analysis in writing alongside the voice explanation! In "scene" diagrams, keep coordinates well spaced inside 300x170 so labels and shapes never overlap!
 
-VISUAL DIAGRAM TYPES YOU MUST SPECIFY IN "diagram" (Slide 1 & Slide 3 MUST have a real visual diagram — NEVER use plain "flowchart" text boxes when an apparatus, cell, cycle, circuit, ray, or molecule can be drawn!):
-- "gel_electrophoresis": {"type":"gel_electrophoresis","title":"Agarose Gel Electrophoresis","caption":"Ethidium bromide + UV light → bright orange DNA bands"}
-- "pcr": {"type":"pcr","title":"Polymerase Chain Reaction (PCR)","caption":"30 cycles amplify DNA ~1 billion times"}
-- "plasmid_pbr322": {"type":"plasmid_pbr322","title":"Cloning Vector pBR322","caption":"Ori, rop & selectable markers (ampᴿ, tetᴿ)"}
-- "biology_svg": {"type":"biology_svg","diagram_id":"taxonomic_hierarchy | binomial_nomenclature | living_characteristics_flowchart | chloroplast_structure | photosynthesis_light_dark_reaction","title":"...","caption":"..."}
-- "scene" (USE THIS UNIVERSAL 300x170 CANVAS TO DRAW ANY APPARATUS, CELL, ORGAN, CIRCUIT, LENS, WAVE, OR MOLECULE FOR ANY TOPIC!):
+VISUAL DIAGRAM TYPES (ONLY add a diagram on slides where a visual genuinely helps like a textbook — leave "diagram": null when unnecessary! For Biology, use textbook NCERT diagrams instead of generic boxes/ovals):
+- Biology NCERT Textbook Diagrams:
+  * "nephron": {"type":"nephron","title":"Structure of Nephron","caption":"Bowman's capsule, PCT, Loop of Henle & Collecting Duct"}
+  * "human_heart": {"type":"human_heart","title":"Human Heart & Circulation","caption":"4 chambers: RA, RV (deoxygenated) & LA, LV (oxygenated)"}
+  * "neuron": {"type":"neuron","title":"Structure of Neuron","caption":"Dendrites → Cyton → Myelinated Axon → Synaptic Knobs"}
+  * "chloroplast": {"type":"chloroplast","title":"Structure of Chloroplast","caption":"Grana (light reaction) & Stroma (Calvin cycle)"}
+  * "mitochondria": {"type":"mitochondria","title":"Structure of Mitochondrion","caption":"Outer membrane, Cristae & Matrix"}
+  * "dna_replication": {"type":"dna_replication","title":"DNA Replication Fork","caption":"Continuous leading (5'→3') & Okazaki lagging strands"}
+  * "antibody": {"type":"antibody","title":"Structure of Antibody (H₂L₂)","caption":"Heavy & light chains linked by disulfide bonds"}
+  * "gel_electrophoresis": {"type":"gel_electrophoresis","title":"Agarose Gel Electrophoresis","caption":"Ethidium bromide + UV light → bright orange DNA bands"}
+  * "pcr": {"type":"pcr","title":"Polymerase Chain Reaction (PCR)","caption":"Denaturation (94°C) → Annealing (54°C) → Extension (72°C)"}
+  * "plasmid_pbr322": {"type":"plasmid_pbr322","title":"Cloning Vector pBR322","caption":"Ori, rop & selectable markers (ampᴿ, tetᴿ)"}
+  * "biology_svg": {"type":"biology_svg","diagram_id":"taxonomic_hierarchy | binomial_nomenclature | living_characteristics_flowchart | chloroplast_structure | photosynthesis_light_dark_reaction","title":"...","caption":"..."}
+- Physics / Chemistry Diagrams ("scene", "motion_1d", "vector", "graph", "reaction", "comparison") — DO NOT use generic box "scene" sketches for Biology topics unless no textbook diagram fits AND a clean schematic is truly needed:
+- "scene" (USE THIS 300x170 CANVAS FOR PHYSICS/CHEMISTRY APPARATUS, CIRCUITS, LENSES, TRAJECTORIES, OR CELLS):
   {"type":"scene","title":"...","caption":"...","elements":[
     {"shape":"rect","x":30,"y":30,"w":240,"h":100,"color":"blue","fill":true,"label":"..."},
     {"shape":"circle","x":150,"y":80,"r":28,"color":"orange","fill":true,"label":"Nucleus"},
@@ -609,7 +618,7 @@ Return ONLY valid JSON:
       "equation": "",
       "diagram": { ... } or null,
       "annotations": [ ... ],
-      "narration": "Hi Deepak, welcome to my class! Let us begin today's lesson...",
+      "narration": "Is topic mein dekhte hain ki jab do trains opposite direction mein chalti hain toh relative speed kaise tez lagti hai.",
       "check_in": {"enabled": false, "prompt": "Did you understand this clearly?"}
     }
   ]
@@ -794,7 +803,7 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       }
     }
 
-    // Prevent Biology lessons from ever showing Physics vectors, equations, or box-only diagrams where visual art exists
+    // Prevent Biology lessons from ever showing Physics vectors, equations, or generic box-only scenes where NCERT textbook diagrams belong
     if (subjLow === 'biology') {
       if (layout === 'formula_derivation' || layout === 'worked_example') layout = 'concept_diagram';
       if (equation && !/5['′]\s*→\s*3['′]/i.test(equation)) equation = '';
@@ -802,8 +811,13 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
         diagramObj = null;
       }
       const curDType = diagramObj ? String(diagramObj.type || '').toLowerCase() : '';
-      const isTextBoxDiagram = !diagramObj || curDType === 'reaction' || curDType === 'comparison' || curDType === 'flowchart';
-      if (isTextBoxDiagram && (idx === 0 || idx === 2)) {
+      const isGenericOrTextBox =
+        !diagramObj ||
+        curDType === 'reaction' ||
+        curDType === 'comparison' ||
+        curDType === 'flowchart' ||
+        curDType === 'scene';
+      if (isGenericOrTextBox && (idx === 0 || idx === 2)) {
         if (topicLow.includes('gel electrophoresis')) {
           diagramObj = {
             type: 'gel_electrophoresis',
@@ -822,12 +836,47 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
             title: 'Cloning Vector pBR322',
             caption: 'Selectable markers: ampᴿ & tetᴿ, ori, rop & restriction sites',
           };
+        } else if (/(nephron|counter.?current|henle|glomerul|bowman)/.test(topicLow)) {
+          diagramObj = {
+            type: 'nephron',
+            title: 'Structure of Nephron',
+            caption: "Bowman's capsule, PCT, Loop of Henle, DCT & Collecting Duct",
+          };
+        } else if (/(cardiac|heart|double circulation|stroke volume|systole|diastole)/.test(topicLow)) {
+          diagramObj = {
+            type: 'human_heart',
+            title: 'Human Heart & Double Circulation',
+            caption: 'Right side (deoxygenated) & Left side (oxygenated) chambers',
+          };
+        } else if (/(neuron|synapse|nerve impulse|action potential|myelin|axon)/.test(topicLow)) {
+          diagramObj = {
+            type: 'neuron',
+            title: 'Structure of Multipolar Neuron',
+            caption: 'Dendrites → Cyton → Myelinated Axon → Synaptic Knobs',
+          };
         } else if (topicLow.includes('chloroplast')) {
           diagramObj = {
-            type: 'biology_svg',
-            diagram_id: 'chloroplast_structure',
+            type: 'chloroplast',
             title: 'Structure of Chloroplast',
-            caption: 'Grana (light reaction) & Stroma (Calvin cycle)',
+            caption: 'Double membrane, Grana (light reaction) & Stroma (Calvin cycle)',
+          };
+        } else if (/(mitochondri|cristae|oxidative phosphorylation)/.test(topicLow)) {
+          diagramObj = {
+            type: 'mitochondria',
+            title: 'Structure of Mitochondrion',
+            caption: 'Outer membrane, folded Cristae & Matrix',
+          };
+        } else if (/(dna replication|replication fork|okazaki|helicase)/.test(topicLow)) {
+          diagramObj = {
+            type: 'dna_replication',
+            title: 'DNA Replication Fork',
+            caption: "Leading strand (5'→3') & Okazaki fragments on lagging strand",
+          };
+        } else if (/(antibod|immunoglobulin|igg|h2l2)/.test(topicLow)) {
+          diagramObj = {
+            type: 'antibody',
+            title: 'Structure of Antibody (H₂L₂)',
+            caption: '2 Heavy + 2 Light chains joined by disulfide (-S-S-) bonds',
           };
         } else if (topicLow.includes('photosynthesis')) {
           diagramObj = {
@@ -843,7 +892,12 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
             title: 'Taxonomic Hierarchy',
             caption: 'Kingdom → Phylum → Class → Order → Family → Genus → Species',
           };
+        } else if (curDType === 'scene') {
+          // Do not show crude box-and-line scene sketches on Biology slides where NCERT textbook art doesn't apply
+          diagramObj = null;
         }
+      } else if (curDType === 'scene') {
+        diagramObj = null;
       }
     }
 
@@ -902,7 +956,7 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       diagram: diagramObj,
       annotations,
       narration: normalizeScientificSpeech(
-        String(s.narration || '').trim() || `Now ${firstName}, let us understand ${s.title || topic} step by step.`
+        String(s.narration || '').trim() || `Chalo ${s.title || topic} ko step by step samajhte hain.`
       ),
       check_in: {
         enabled: idx === total - 1,
@@ -994,7 +1048,7 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               { at_progress: 0.50, type: 'underline', target: 'hook', color: 'red' },
               { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: 'DNA is negatively charged!' },
             ],
-            narration: `${greeting} ${wish} Let us begin today's NCERT Biology lesson on Gel Electrophoresis. When restriction enzymes cut DNA, we get fragments of different lengths. Look at the diagram on your blackboard: using an electric field and agarose gel, we separate these DNA fragments strictly by size.`,
+            narration: `Agarose Gel Electrophoresis mein restriction enzymes se cut kiye gaye DNA fragments ko unke size ke hisab se separate kiya jata hai. Diagram mein dekho, negatively charged DNA electric field mein anode ki taraf move karta hai.`,
             check_in: { enabled: false },
           },
           {
@@ -1093,9 +1147,9 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
                 { at_progress: 0.55, type: 'underline', target: 'hook', color: 'red' },
                 { at_progress: 0.72, type: 'note', target: 'hook_below', color: 'green', text: 'High-yield NEET concept!' },
               ],
-          narration: isRelative1d
-            ? `${greeting} ${wish} Let us begin today's lesson on Relative Motion in 1D. Look at this picture: two trains are passing each other on parallel tracks. When you sit inside Train A and Train B passes by, it appears much faster than either train is actually moving. By the end of this lesson, you will be able to calculate that exact relative speed.`
-            : `${greeting} ${wish} Let us begin today's lesson on ${topic}. By the end of this lesson, you will be able to solve NEET questions on this topic with complete confidence.`,
+            narration: isRelative1d
+            ? `Dhyan se dekho, jab do trains parallel tracks par opposite direction mein pass karti hain, toh Train A ke andar baithe observer ko Train B apni actual speed se zyada tez jaati hui lagti hai. Chalo is relative speed ko step by step nikalna seekhte hain.`
+            : `Chalo ${topic} ko seedhe concept aur exam logic se step by step samajhte hain.`,
           check_in: { enabled: false },
         },
         {
@@ -1164,8 +1218,8 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
             { at_progress: 0.65, type: 'underline', target: isRelative1d ? 'equation' : 'point_1', color: 'orange' },
           ],
           narration: isRelative1d
-            ? `Let us now look at the core formula and sign convention. Always pick one direction as positive first. If two trains move in opposite directions, their speeds add up, which is why the passing train seems so fast! When moving in the same direction, the speeds subtract. Did you understand this topic clearly?`
-            : `Now let us examine the core concept. ${excerpt || `In ${topic}, the key is to clearly understand the definition and boundary conditions.`} ${String(subject || '').toLowerCase() === 'biology' ? 'Pay close attention to every NCERT keyword and biological sequence.' : 'Always verify your units and signs before calculating.'} Did you understand this topic clearly?`,
+            ? `Sabse pehle ek positive direction fix kar lo. Agar do trains opposite direction mein aa rahi hain toh speeds add ho jati hain, aur same direction mein subtract hoti hain. Kya yeh concept clearly samajh aaya?`
+            : `Ab core concept par dhyan do: ${excerpt || `${topic} ko samajhne ke liye NCERT definition aur sequence clear hona zaroori hai.`} ${String(subject || '').toLowerCase() === 'biology' ? 'Har NCERT keyword aur anatomical step carefully yaad rakho.' : 'Solve karte waqt units aur signs zaroor check karo.'} Kya aapko yeh topic samajh aaya?`,
           check_in: { enabled: true, prompt: 'Did you understand this topic clearly?' },
         },
       ],
@@ -1229,17 +1283,16 @@ async function generateInteractiveSlideDeck(pool, {
   const slideCountGuide = mode === 'doubt' ? '4 to 5 crisp slides' : '5 to 6 progressive slides';
 
   const userPrompt = [
-    `Student First Name: ${firstName}`,
-    `Teaching Mode: ${mode === 'doubt' ? 'Doubt Solving' : 'Interactive Lesson Session'}`,
-    `Voice Language: Strictly Indian English ONLY (NO Hindi or Hinglish words)`,
+    `Teaching Mode: ${mode === 'doubt' ? 'Direct Doubt Solving' : 'Interactive Lesson Session'}`,
+    `Voice Language: Natural Indian Hinglish ONLY (Roman script Hindi + English NCERT scientific terms — NO Devanagari script, NO formal English-only narration)`,
     inferredSubject ? `Subject: ${inferredSubject}` : '',
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
     inferredSubject.toLowerCase() === 'biology'
-      ? 'STRICT BIOLOGY RULE: Zero numerical calculation problems, zero arithmetic word problems, zero math equations. Use pure NCERT conceptual/structural/diagrammatic teaching and purely conceptual NEET MCQs ONLY. Do not exceed 3 steps in a vertical flowchart unless drawn horizontally via "scene".'
-      : '',
-    `Generate ${slideCountGuide} following the exact subject rules and include a real visual diagram on Slide 1 and Slide 3. Start Slide 1 narration with: "${greeting} ${wish} Let us begin today's lesson..."`,
+      ? 'STRICT BIOLOGY RULE: Zero numerical calculation problems, zero arithmetic word problems, zero math equations. Use pure NCERT conceptual teaching and conceptual NEET MCQs ONLY. Show a diagram ONLY where a genuine NCERT textbook diagram fits (use nephron, human_heart, neuron, chloroplast, mitochondria, dna_replication, antibody, plasmid_pbr322, pcr, gel_electrophoresis, or null — NO clunky geometric scene boxes).'
+      : 'Include a diagram ONLY on slides where a visual genuinely helps understand the concept/solving (otherwise keep diagram: null).',
+    `Generate ${slideCountGuide} in natural Hinglish. DO NOT greet or welcome on Slide 1 — start Slide 1 DIRECTLY solving or explaining the topic/question!`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -1281,32 +1334,31 @@ async function generateInteractiveSlideDeck(pool, {
 async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '', studentName = 'Student' }) {
   const firstName = String(studentName || 'Student').trim().split(/\s+/)[0] || 'Student';
   const prompt = [
-    `Student Name: ${firstName}`,
     `Current Slide Title: ${slideTitle}`,
     `Current Slide Content:\n${(slidePoints || []).join('\n')}`,
-    userDoubt ? `Student's specific doubt: ${userDoubt}` : 'The student tapped Thumbs Down (did not understand clearly). Re-explain this concept much more simply in clear Indian English with an everyday analogy!',
+    userDoubt ? `Student's specific doubt: ${userDoubt}` : 'The student tapped Thumbs Down. Re-explain this concept much more simply in clear Indian Hinglish with a real-life example!',
     `Return strict JSON for ONE simplified clarification slide:
 {
-  "title": "Let's Make It Super Simple!",
-  "points": [{"text": "Simple intuition point 1"}, {"text": "Simple formula / trick point 2"}],
-  "equation": "Optional super clean formula",
+  "title": "Simple Explanation!",
+  "points": [{"text": "Simple point 1"}, {"text": "Simple formula / trick point 2"}],
+  "equation": "Optional clean formula",
   "annotations": [
     {"at_progress": 0.3, "type": "underline", "target": "point_0", "color": "blue"},
-    {"at_progress": 0.65, "type": "note", "target": "point_1_right", "color": "green", "text": "Easy trick!"}
+    {"at_progress": 0.65, "type": "note", "target": "point_1_below", "color": "green", "text": "Easy trick!"}
   ],
-  "narration": "No problem ${firstName}, let us understand this with a very simple everyday example... (strictly Indian English, NO Hindi)"
+  "narration": "Koi baat nahi, isse ekdum simple example se samajhte hain... (natural Indian Hinglish, NO Devanagari, NO greeting)"
 }`,
   ].join('\n\n');
 
   try {
     const raw = await _callLlmJson({
-      systemPrompt: 'You are NA, a warm, patient Indian NEET tutor. Re-explain the slide concept strictly in simple Indian English (NO Hindi/Hinglish) with everyday analogies. NO LaTeX.',
+      systemPrompt: 'You are NA, a clear Indian NEET tutor. Re-explain the concept directly in natural Indian Hinglish (Roman Hindi + English NCERT terms, NO Devanagari) with a simple analogy. NO LaTeX.',
       userPrompt: prompt,
       maxTokens: 900,
     });
     if (raw && raw.narration) {
       return {
-        title: String(raw.title || "Let's Simplify This!"),
+        title: String(raw.title || 'Simple Explanation!'),
         points: Array.isArray(raw.points)
           ? raw.points.map((p) => ({ text: String(p?.text || p || '').trim(), tag: '' })).filter((p) => p.text)
           : [],
@@ -1320,16 +1372,16 @@ async function clarifySlideConcept({ slideTitle, slidePoints = [], userDoubt = '
   }
 
   return {
-    title: "Let's Simplify This!",
+    title: 'Simple Explanation!',
     points: [
-      { text: 'Break the problem into two simple parts: What is given, and what is asked.', tag: '' },
-      { text: 'Focus on the direction/sign first, then apply the basic relation.', tag: '' },
+      { text: 'Break the problem into two simple parts: Given values and What is asked.', tag: '' },
+      { text: 'Identify the sign or NCERT concept first, then apply step by step.', tag: '' },
     ],
     equation: '',
     annotations: [
       { at_progress: 0.3, type: 'underline', target: 'point_0', color: 'blue', text: '' },
     ],
-    narration: `No problem ${firstName}! Let us break this down from the basics. First identify what is given and what the question asks, then apply the formula step by step.`,
+    narration: `Koi baat nahi, isse ekdum basic se samajhte hain. Sabse pehle dekho question mein kya diya hai aur kya pucha gaya hai, phir step by step solve karo.`,
   };
 }
 

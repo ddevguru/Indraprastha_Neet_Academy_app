@@ -158,7 +158,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
           subject: subject,
           chapter: chapter,
           mode: mode,
-          language: 'english',
+          language: 'hinglish',
           studentName: _loggedInName(),
           imageBase64: imageBase64,
           imageMime: imageMime,
@@ -324,7 +324,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
             builder: (_) => NaAiSlidePlayerScreen(
               initialDeck: lastWithDeck.slideDeck,
               conversationId: summary.id,
-              language: 'english',
+              language: 'hinglish',
             ),
           ),
         );
@@ -480,7 +480,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
                           const Icon(Icons.record_voice_over_rounded, size: 15, color: Color(0xFFFF5A00)),
                           const SizedBox(width: 6),
                           Text(
-                            'Indian English',
+                            'Hinglish',
                             style: TextStyle(
                               color: isDark ? const Color(0xFFFFA66B) : const Color(0xFFD97706),
                               fontSize: 12,
