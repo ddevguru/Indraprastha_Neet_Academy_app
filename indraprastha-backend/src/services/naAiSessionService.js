@@ -579,6 +579,7 @@ VISUAL DIAGRAM TYPES (ONLY add a diagram on slides where a visual genuinely help
   * "galvanic_cell": {"type":"galvanic_cell","title":"Galvanic / Daniell Cell","caption":"Zn Anode (-) → e⁻ flow to Cu Cathode (+); Salt bridge maintains neutrality"}
   * "energy_profile": {"type":"energy_profile","title":"Activation Energy & ΔH Profile","caption":"Reactants → Transition State (‡) → Products"}
   * "benzene": {"type":"benzene","title":"Benzene Aromatic Ring","caption":"Planar sp² conjugated ring (6 π electrons, 4n+2 Hückel rule)"}
+  * "image_url": {"type":"image_url","image_query":"Krebs cycle OR Sarcomere OR Lac operon OR Human eye","title":"...","caption":"..."} — USE THIS FOR ANY OTHER NCERT DIAGRAM NOT LISTED ABOVE so NA fetches the real textbook illustration automatically!
   * "motion_1d": {"type":"motion_1d","title":"...","caption":"...","bodies":[{"label":"train B","velocity":"v_B","dir":"left"},{"label":"train A","velocity":"v_A","dir":"right","observer":true}],"highlight_eq":"v_BA = ?"}
   * "vector": {"type":"vector","title":"Vector / Force Diagram","caption":"...","vectors":[{"label":"F₁","angle_deg":0,"color":"orange"},{"label":"F₂","angle_deg":60,"color":"blue"}],"resultant":"R = √(F₁² + F₂² + 2F₁F₂cosθ)"}
   * "graph": {"type":"graph","title":"...","x_label":"t (s)","y_label":"v (m/s)","curve":"linear_up | linear_down | parabola | hyperbola | sigmoid","caption":"..."}
@@ -1305,6 +1306,166 @@ function _inferNeetSubject(topic = '', explicitSubject = '') {
   return '';
 }
 
+const _wikiDiagramCache = new Map();
+const _WIKI_UA = 'IndraprasthaNEETAcademy/1.0 (https://indraprasthaneetacademy.com)';
+
+const _TYPE_TO_WIKI_ARTICLE = {
+  nephron: 'Nephron',
+  human_heart: 'Heart',
+  heart: 'Heart',
+  cardiac_cycle: 'Cardiac cycle',
+  neuron: 'Neuron',
+  synapse: 'Chemical synapse',
+  chloroplast: 'Chloroplast',
+  chloroplast_structure: 'Chloroplast',
+  mitochondria: 'Mitochondrion',
+  mitochondrion: 'Mitochondrion',
+  dna_replication: 'DNA replication',
+  replication_fork: 'DNA replication',
+  antibody: 'Antibody',
+  igg: 'Antibody',
+  gel_electrophoresis: 'Agarose gel electrophoresis',
+  pcr: 'Polymerase chain reaction',
+  plasmid_pbr322: 'pBR322',
+  galvanic_cell: 'Galvanic cell',
+  daniell_cell: 'Daniell cell',
+  convex_lens: 'Lens',
+  concave_lens: 'Lens',
+  concave_mirror: 'Curved mirror',
+  projectile: 'Projectile motion',
+  wheatstone_bridge: 'Wheatstone bridge',
+  energy_profile: 'Activation energy',
+  benzene: 'Benzene',
+};
+
+async function _fetchOnlineTextbookDiagram(rawQuery, fallbackType = '') {
+  const cleanQuery = String(_TYPE_TO_WIKI_ARTICLE[fallbackType] || rawQuery || '').trim();
+  if (!cleanQuery) return null;
+
+  const cacheKey = cleanQuery.toLowerCase();
+  if (_wikiDiagramCache.has(cacheKey)) {
+    return _wikiDiagramCache.get(cacheKey);
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+
+    let articleTitle = _TYPE_TO_WIKI_ARTICLE[fallbackType] || '';
+    if (!articleTitle) {
+      const sUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=2&format=json`;
+      const sr = await fetch(sUrl, { signal: controller.signal, headers: { 'User-Agent': _WIKI_UA } });
+      if (sr.ok) {
+        const sd = await sr.json();
+        articleTitle = String(sd?.query?.search?.[0]?.title || '').trim();
+      }
+    }
+
+    if (!articleTitle) {
+      clearTimeout(timer);
+      return null;
+    }
+
+    const mUrl = `https://en.wikipedia.org/api/rest_v1/page/media-list/${encodeURIComponent(articleTitle.replace(/ /g, '_'))}`;
+    const mr = await fetch(mUrl, { signal: controller.signal, headers: { 'User-Agent': _WIKI_UA } });
+    clearTimeout(timer);
+    if (!mr.ok) return null;
+
+    const md = await mr.json();
+    const qTokens = cleanQuery.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+    const items = (md.items || []).filter(
+      (it) =>
+        it.type === 'image' &&
+        Array.isArray(it.srcset) &&
+        it.srcset.length > 0 &&
+        !/(-de\.|-fr\.|-es\.|-zh|_zh|-ru\.|-ja\.|lang=|Gnome|Icon|Question_book|Ambox|Commons-logo|Wiki|Red_pencil|\.gif$|diseccion|portrait|face|scientist|university|building)/i.test(
+          it.title || ''
+        )
+    );
+
+    const scored = items
+      .map((it) => {
+        const t = `${it.title || ''} ${it.caption?.text || ''}`.toLowerCase();
+        let sc = 0;
+        if (/\.svg$/i.test(it.title || '')) sc += 5;
+        if (/(diagram|structure|scheme|cell|cycle|replication|pathway|anatomy|circuit|lens|mirror|bridge|profile|vector|plasmid|nephron|heart|neuron|chloroplast|mitochondr|galvanic|daniell|gel|pcr)/i.test(t)) {
+          sc += 4;
+        }
+        if (/_en\.svg|-en\.svg/i.test(it.title || '')) sc += 4;
+        for (const tok of qTokens) {
+          if (t.includes(tok)) sc += 2;
+        }
+        if (/(photo|microscop|em_|tem_|mri|xray|scan)/i.test(t)) sc -= 3;
+        const bestSrc = String(it.srcset[it.srcset.length - 1]?.src || '').trim();
+        const url = bestSrc.startsWith('//') ? `https:${bestSrc}` : bestSrc;
+        return { url, sc };
+      })
+      .filter((x) => x.url && x.sc >= 6)
+      .sort((a, b) => b.sc - a.sc);
+
+    const winner = scored[0]?.url || null;
+    if (_wikiDiagramCache.size > 150) {
+      const firstKey = _wikiDiagramCache.keys().next().value;
+      _wikiDiagramCache.delete(firstKey);
+    }
+    _wikiDiagramCache.set(cacheKey, winner);
+    return winner;
+  } catch (err) {
+    console.warn('[NAAI_WIKI_DIAG_WARN]', cleanQuery, err.message);
+    return null;
+  }
+}
+
+async function _enrichDeckWithRealTextbookImages(deck, topic) {
+  if (!deck || !Array.isArray(deck.slides)) return deck;
+  const visualTypes = new Set([
+    ...Object.keys(_TYPE_TO_WIKI_ARTICLE),
+    'image_url',
+    'textbook_image',
+    'biology_svg',
+  ]);
+  const perKeyUrl = new Map();
+
+  for (const slide of deck.slides) {
+    const d = slide?.diagram;
+    if (!d || typeof d !== 'object') continue;
+    const dType = String(d.type || '').toLowerCase().trim();
+    const dId = String(d.diagram_id || '').toLowerCase().trim();
+    const lookupKey = _TYPE_TO_WIKI_ARTICLE[dType]
+      ? dType
+      : _TYPE_TO_WIKI_ARTICLE[dId]
+      ? dId
+      : dType === 'image_url' || dType === 'textbook_image' || dType === 'scene'
+      ? String(d.image_query || d.title || topic || '').trim()
+      : '';
+
+    if (!lookupKey || (!visualTypes.has(dType) && !visualTypes.has(dId) && dType !== 'scene')) {
+      continue;
+    }
+    let url;
+    if (perKeyUrl.has(lookupKey)) {
+      url = perKeyUrl.get(lookupKey);
+    } else {
+      url = await _fetchOnlineTextbookDiagram(
+        d.image_query || d.title || topic,
+        _TYPE_TO_WIKI_ARTICLE[dType] ? dType : _TYPE_TO_WIKI_ARTICLE[dId] ? dId : ''
+      );
+      perKeyUrl.set(lookupKey, url);
+    }
+    if (url) {
+      slide.diagram = {
+        ...d,
+        fallback_type: dType !== 'image_url' && dType !== 'textbook_image' ? dType : '',
+        type: 'image_url',
+        image_url: url,
+      };
+    } else if (dType === 'image_url' || dType === 'textbook_image') {
+      slide.diagram = null;
+    }
+  }
+  return deck;
+}
+
 async function generateInteractiveSlideDeck(pool, {
   topic,
   subject = '',
@@ -1376,22 +1537,25 @@ async function generateInteractiveSlideDeck(pool, {
         mode,
         studentName: firstName,
       });
+      await _enrichDeckWithRealTextbookImages(deck, topic || effectiveQuery.slice(0, 80));
       return { deck, grounded_chunks: chunks.length };
     }
   } catch (err) {
     console.warn('[NAAI_SLIDE_DECK_GEN_WARN]', err.message);
   }
 
+  const fallbackDeck = _buildDeterministicFallbackDeck({
+    topic: topic || effectiveQuery.slice(0, 80),
+    subject: inferredSubject || chunks[0]?.subject_name || 'NEET',
+    chapter: chapter || chunks[0]?.chapter_name || '',
+    mode,
+    studentName: firstName,
+    localHour,
+    chunks,
+  });
+  await _enrichDeckWithRealTextbookImages(fallbackDeck, topic || effectiveQuery.slice(0, 80));
   return {
-    deck: _buildDeterministicFallbackDeck({
-      topic: topic || effectiveQuery.slice(0, 80),
-      subject: inferredSubject || chunks[0]?.subject_name || 'NEET',
-      chapter: chapter || chunks[0]?.chapter_name || '',
-      mode,
-      studentName: firstName,
-      localHour,
-      chunks,
-    }),
+    deck: fallbackDeck,
     grounded_chunks: chunks.length,
   };
 }

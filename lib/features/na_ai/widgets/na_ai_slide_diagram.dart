@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'na_ai_diagrams.dart';
 
@@ -21,6 +22,40 @@ class NaAiSlideDiagram extends StatelessWidget {
     final title = (diagram['title'] ?? '').toString();
     final caption = (diagram['caption'] ?? '').toString();
     final resolvedDiagId = diagramId ?? diagram['diagram_id']?.toString();
+    final imageUrl = (diagram['image_url'] ?? '').toString().trim();
+
+    if ((type == 'image_url' || type == 'textbook_image' || imageUrl.isNotEmpty) && imageUrl.isNotEmpty) {
+      final fallbackType = (diagram['fallback_type'] ?? '').toString().toLowerCase().trim();
+      final fallbackKey = fallbackType.isNotEmpty ? fallbackType : (resolvedDiagId ?? '');
+      final fallbackWidget = fallbackKey.isNotEmpty
+          ? _buildVectorBody(fallbackKey, diagram, darkBoard)
+          : const SizedBox(
+              height: 150,
+              child: Center(child: CircularProgressIndicator(color: Color(0xFFFF5A00), strokeWidth: 2.2)),
+            );
+
+      return _wrapDiagramCard(
+        title: title,
+        caption: caption,
+        darkBoard: darkBoard,
+        body: Container(
+          constraints: const BoxConstraints(maxHeight: 195),
+          width: double.infinity,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAFBFD),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: CachedNetworkImage(
+            imageUrl: imageUrl,
+            httpHeaders: const {'User-Agent': 'IndraprasthaNEETAcademy/1.0'},
+            fit: BoxFit.contain,
+            placeholder: (ctx, url) => fallbackWidget,
+            errorWidget: (ctx, url, err) => fallbackWidget,
+          ),
+        ),
+      );
+    }
 
     const validBioSvgIds = {
       'taxonomic_hierarchy',
@@ -32,106 +67,91 @@ class NaAiSlideDiagram extends StatelessWidget {
       return NaAiBiologyDiagram(diagramId: resolvedDiagId, caption: caption);
     }
 
-    Widget body;
     final bioSwitchKey = resolvedDiagId ?? type;
-    switch (bioSwitchKey) {
+    final body = _buildVectorBody(bioSwitchKey, diagram, darkBoard);
+    return _wrapDiagramCard(title: title, caption: caption, darkBoard: darkBoard, body: body);
+  }
+
+  Widget _buildVectorBody(String key, Map<String, dynamic> diagram, bool darkBoard) {
+    switch (key) {
       case 'nephron':
-        body = const _NephronCanvas();
-        break;
+        return const _NephronCanvas();
       case 'human_heart':
       case 'heart':
       case 'cardiac_cycle':
-        body = const _HeartCanvas();
-        break;
+        return const _HeartCanvas();
       case 'neuron':
       case 'synapse':
-        body = const _NeuronCanvas();
-        break;
+        return const _NeuronCanvas();
       case 'chloroplast':
       case 'chloroplast_structure':
-        body = const _ChloroplastBioCanvas();
-        break;
+        return const _ChloroplastBioCanvas();
       case 'mitochondria':
       case 'mitochondrion':
-        body = const _MitochondriaCanvas();
-        break;
+        return const _MitochondriaCanvas();
       case 'dna_replication':
       case 'replication_fork':
-        body = const _DnaReplicationCanvas();
-        break;
+        return const _DnaReplicationCanvas();
       case 'antibody':
       case 'igg':
-        body = const _AntibodyCanvas();
-        break;
+        return const _AntibodyCanvas();
       case 'convex_lens':
       case 'lens':
-        body = const _ConvexLensCanvas();
-        break;
+        return const _ConvexLensCanvas();
       case 'concave_lens':
-        body = const _ConcaveLensCanvas();
-        break;
+        return const _ConcaveLensCanvas();
       case 'concave_mirror':
       case 'mirror':
-        body = const _ConcaveMirrorCanvas();
-        break;
+        return const _ConcaveMirrorCanvas();
       case 'galvanic_cell':
       case 'daniell_cell':
       case 'electrochemical_cell':
-        body = const _GalvanicCellCanvas();
-        break;
+        return const _GalvanicCellCanvas();
       case 'projectile':
-        body = const _ProjectileCanvas();
-        break;
+        return const _ProjectileCanvas();
       case 'wheatstone_bridge':
       case 'circuit':
-        body = const _WheatstoneCanvas();
-        break;
+        return const _WheatstoneCanvas();
       case 'energy_profile':
-        body = const _EnergyProfileCanvas();
-        break;
+        return const _EnergyProfileCanvas();
       case 'benzene':
-        body = const _BenzeneCanvas();
-        break;
+        return const _BenzeneCanvas();
       case 'scene':
       case 'schematic':
       case 'apparatus':
-        body = _SceneCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _SceneCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'gel_electrophoresis':
-        body = _GelElectrophoresisCanvas(darkBoard: darkBoard);
-        break;
+        return _GelElectrophoresisCanvas(darkBoard: darkBoard);
       case 'pcr':
-        body = _PcrCanvas(darkBoard: darkBoard);
-        break;
+        return _PcrCanvas(darkBoard: darkBoard);
       case 'plasmid_pbr322':
       case 'plasmid':
-        body = _PlasmidCanvas(darkBoard: darkBoard);
-        break;
+        return _PlasmidCanvas(darkBoard: darkBoard);
       case 'motion_1d':
-        body = _Motion1dCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _Motion1dCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'vector':
-        body = _VectorCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _VectorCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'graph':
-        body = _GraphCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _GraphCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'reaction':
-        body = _ReactionCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _ReactionCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'comparison':
-        body = _ComparisonCanvas(diagram: diagram, darkBoard: darkBoard);
-        break;
+        return _ComparisonCanvas(diagram: diagram, darkBoard: darkBoard);
       case 'flowchart':
       default:
         if ((diagram['elements'] is List) && (diagram['elements'] as List).isNotEmpty) {
-          body = _SceneCanvas(diagram: diagram, darkBoard: darkBoard);
-        } else {
-          body = _FlowchartCanvas(diagram: diagram, darkBoard: darkBoard);
+          return _SceneCanvas(diagram: diagram, darkBoard: darkBoard);
         }
-        break;
+        return _FlowchartCanvas(diagram: diagram, darkBoard: darkBoard);
     }
+  }
 
+  Widget _wrapDiagramCard({
+    required String title,
+    required String caption,
+    required bool darkBoard,
+    required Widget body,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
