@@ -350,7 +350,7 @@ class _DashboardHomeScreenState extends ConsumerState<DashboardHomeScreen> {
                           ),
                           SizedBox(height: 3),
                           Text(
-                            'Interactive Blackboard • Live Pen & Indian English Voice',
+                            'Interactive Blackboard • Live Pen & Hinglish Voice',
                             style: TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ],

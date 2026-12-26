@@ -525,7 +525,7 @@ CRITICAL VOICE & LANGUAGE RULES:
    - Chemical elements & compounds: write full names ("potassium" instead of "K", "sodium" instead of "Na", "calcium" instead of "Ca", "potassium hydroxide" instead of "KOH", "sulfuric acid" instead of "H2SO4").
    - Equilibrium & rate constants: write spaced capital letters ("K A", "K B", "K P", "K S P", "p K A", "p H").
    - Powers, signs, Greek symbols & units: write full spoken forms ("10 to the power minus 3", "x squared", "meters per second squared", "Option B").
-   - Keep narration brisk, energetic, and concise (2-4 crisp sentences per slide) without markdown symbols or brackets.
+   - For "mcq_solve" / "worked_example", write **4 to 6 detailed Hinglish sentences** walking through EVERY solving step and proving BOTH why the right option is correct AND why the wrong options are wrong (never summarize lazily!). Keep other slides 2-4 crisp sentences without markdown symbols or brackets.
 
 SLIDE ARCHITECTURE (generate 5-6 slides for an AI Session, or 4-5 slides for an AI Doubt):
 SUBJECT DISCIPLINE (CRITICAL — FOLLOW STRICTLY):
@@ -545,7 +545,15 @@ Each slide MUST follow one of these layouts:
 - "learning_goals" (Slide 2): Title "LEARNING GOAL(S)", 3 crisp goal bullets, clean "underline" highlights + "MAIN GOAL" note, check_in=false.
 - "concept_diagram" (Slide 3-4): Clear NCERT conceptual breakdown + REAL VISUAL DIAGRAM + timed pen annotations, check_in=false.
 - "formula_derivation" (Physics/Physical Chem ONLY — NEVER for Biology!): Core formula + step-by-step derivation + highlighted equation box, check_in=false.
-- "mcq_solve" (or "worked_example" for Physics/Physical Chem ONLY): Authentic NCERT NEET concept question solved step by step like pen-on-notebook paper (NEVER numerical for Biology!), check_in=false. CRITICAL: ALWAYS write the full pen-and-paper solving steps in "points" ("Given: ...", "Formula / Concept: ...", "Step 1: <actual substitution / reaction / mechanism>", "Step 2: <intermediate simplification>", "Answer: Option (...) — ...") AND put the key expression in "equation" — NEVER skip steps or leave "points" empty!
+- "mcq_solve" (or "worked_example" for Physics/Physical Chem ONLY): Authentic NEET question solved step by step like pen-on-notebook paper (NEVER numerical for Biology!), check_in=false. CRITICAL RULES FOR SOLVING ANY MCQ:
+  1) NEVER just say "ye hota hai, isliye Option X sahi hai". You MUST prove HOW the answer comes step-by-step AND explain why the other options are wrong!
+  2) ALWAYS write 4 to 5 explicit notebook steps in "points":
+     - "Given / Asked: <exact question conditions & options>"
+     - "Formula / NCERT Rule: <exact law, mechanism, or NCERT concept>"
+     - "Step 1 (Proof / Calculation): <explicit mathematical substitution, reaction mechanism, or physiological reasoning — NEVER skip intermediate steps>"
+     - "Option Check: Why distractors fail vs why the right option matches exact conditions"
+     - "Answer: Option (...) — <clear final justification>"
+  3) Also speak the full step-by-step logic + option elimination in Hinglish inside "narration"!
 - "summary_check" (Last Slide ONLY): 3 ultra-crisp NCERT takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide.
 - WRITTEN BOARD RULE (MANDATORY): Slides 2, 3, 4, 5, and 6 MUST ALWAYS have 2 to 4 written bullet steps in "points" visible on the blackboard so the student sees every derivation/option analysis in writing alongside the voice explanation! In "scene" diagrams, keep coordinates well spaced inside 300x170 so labels and shapes never overlap!
 
@@ -1283,12 +1291,15 @@ async function generateInteractiveSlideDeck(pool, {
   const slideCountGuide = mode === 'doubt' ? '4 to 5 crisp slides' : '5 to 6 progressive slides';
 
   const userPrompt = [
-    `Teaching Mode: ${mode === 'doubt' ? 'Direct Doubt Solving' : 'Interactive Lesson Session'}`,
+    `Teaching Mode: ${mode === 'doubt' ? 'Direct Detailed Doubt Solving (Step-by-Step + Option Elimination)' : 'Interactive Lesson Session'}`,
     `Voice Language: Natural Indian Hinglish ONLY (Roman script Hindi + English NCERT scientific terms — NO Devanagari script, NO formal English-only narration)`,
     inferredSubject ? `Subject: ${inferredSubject}` : '',
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
+    mode === 'doubt'
+      ? 'DOUBT SOLVING REQUIREMENT: Solve this exact question in COMPLETE detail! Do NOT waste slides on vague summaries. Break down Given data, exact Formula/Rule, full intermediate substitution/mechanism/proof without skipping steps, AND explain option-by-option why the correct option works and why each wrong option is incorrect!'
+      : 'Ensure the MCQ slide proves HOW the answer is derived step-by-step and why distractors fail.',
     inferredSubject.toLowerCase() === 'biology'
       ? 'STRICT BIOLOGY RULE: Zero numerical calculation problems, zero arithmetic word problems, zero math equations. Use pure NCERT conceptual teaching and conceptual NEET MCQs ONLY. Show a diagram ONLY where a genuine NCERT textbook diagram fits (use nephron, human_heart, neuron, chloroplast, mitochondria, dna_replication, antibody, plasmid_pbr322, pcr, gel_electrophoresis, or null — NO clunky geometric scene boxes).'
       : 'Include a diagram ONLY on slides where a visual genuinely helps understand the concept/solving (otherwise keep diagram: null).',
@@ -1452,10 +1463,10 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
       const resp = await client.audio.speech.create({
         model: 'gpt-4o-mini-tts',
         voice: safeVoice,
-        speed: 1.12,
+        speed: 1.0,
         input: cleanText.slice(0, 2000),
         instructions:
-          'Speak in a warm, friendly, energetic Indian English teacher voice (pure Indian English only, no Hindi), brisk clear pacing for a NEET student.',
+          'Speak in a warm, clear Indian Hinglish teacher voice (natural conversational Hindi-English mix), steady 1x pacing for a NEET student.',
         response_format: 'mp3',
       });
       audioBuffer = Buffer.from(await resp.arrayBuffer());
@@ -1472,7 +1483,7 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
           const resp2 = await client.audio.speech.create({
             model: 'tts-1',
             voice: fallbackVoice,
-            speed: 1.12,
+            speed: 1.0,
             input: cleanText.slice(0, 2000),
             response_format: 'mp3',
           });

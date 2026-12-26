@@ -69,7 +69,7 @@ class _AiDashboardScreenState extends ConsumerState<AiDashboardScreen> {
       backgroundColor: scaffoldBg,
       appBar: AppBar(
         title: Text(
-          'AI Learning Intelligence',
+          'Check Your Progress',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 18,

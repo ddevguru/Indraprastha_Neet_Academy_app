@@ -65,7 +65,7 @@ class HomeAiIntelligenceWidget extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'AI Learning Intelligence',
+                              'Check Your Progress',
                               style: TextStyle(
                                 color: titleColor,
                                 fontWeight: FontWeight.w800,

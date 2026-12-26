@@ -68,7 +68,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   bool _voiceMuted = false;
   double _audioProgress = 0.0;
   double _ttsProgressTarget = 0.0;
-  double _playbackSpeed = 1.15;
+  double _playbackSpeed = 1.0;
   bool _backendTtsDisabled = false;
   int _activeSpokenLen = 1;
   bool _ttsSpeaking = false;
@@ -146,7 +146,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     try {
       await _ttsFallback.setLanguage('en-IN');
       await _ttsFallback.setSpeechRate(_ttsRateForSpeed(_playbackSpeed));
-      await _ttsFallback.setPitch(1.03);
+      await _ttsFallback.setPitch(1.0);
       await _ttsFallback.setVolume(1.0);
 
       final voices = await _ttsFallback.getVoices;
