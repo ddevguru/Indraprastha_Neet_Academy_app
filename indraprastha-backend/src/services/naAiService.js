@@ -2150,46 +2150,91 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   // 1. Try Google Gemini Vision (best for organic structures & scientific diagrams)
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
   if (geminiKey) {
+    const callGeminiModel = async (geminiModel) => {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(22000),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: promptText },
+                  { inline_data: { mime_type: mimeType || 'image/jpeg', data: cleanB64 } },
+                ],
+              },
+            ],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 2500 },
+          }),
+        }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const parts = Array.isArray(data.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+        const extracted = (
+          parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join('\n').trim() ||
+          parts.filter((p) => p && typeof p.text === 'string').map((p) => p.text).join('\n').trim()
+        );
+        if (extracted) return extracted;
+        providerErrors.push(`Gemini(${geminiModel}:empty_response)`);
+      } else {
+        const errTxt = await resp.text().catch(() => '');
+        let errMsg = '';
+        try {
+          errMsg = JSON.parse(errTxt)?.error?.message || '';
+        } catch (_) {}
+        console.warn('[NAAI_GEMINI_VISION_WARN]', geminiModel, resp.status, errTxt.slice(0, 220));
+        providerErrors.push(`Gemini(${geminiModel}:${resp.status}${errMsg ? ' ' + errMsg.slice(0, 80) : ''})`);
+      }
+      return '';
+    };
+
     const geminiModels = [
       ...new Set([
-        (process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim(),
+        ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL.trim()] : []),
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
         'gemini-2.0-flash',
+        'gemini-1.5-flash',
       ]),
     ];
+
     for (const geminiModel of geminiModels) {
       try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: promptText },
-                    { inline_data: { mime_type: mimeType || 'image/jpeg', data: cleanB64 } },
-                  ],
-                },
-              ],
-              generationConfig: { temperature: 0.1, maxOutputTokens: 1400 },
-            }),
-          }
-        );
-        if (resp.ok) {
-          const data = await resp.json();
-          const extracted = String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-          if (extracted) return extracted;
-        } else {
-          const errTxt = await resp.text().catch(() => '');
-          console.warn('[NAAI_GEMINI_VISION_WARN]', geminiModel, resp.status, errTxt.slice(0, 200));
-          providerErrors.push(`Gemini(${geminiModel}:${resp.status})`);
-        }
+        const extracted = await callGeminiModel(geminiModel);
+        if (extracted) return extracted;
       } catch (err) {
         console.warn('[NAAI_GEMINI_VISION_ERR]', geminiModel, err.message);
         providerErrors.push(`Gemini(${geminiModel}:${err.message})`);
       }
     }
+
+    // Auto-discover active Gemini models if preset names failed (e.g. deprecated/newer model IDs)
+    try {
+      const listResp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (listResp.ok) {
+        const listData = await listResp.json();
+        const dynamicModels = (listData.models || [])
+          .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map((m) => String(m.name || '').replace(/^models\//, ''))
+          .filter((id) => id && !geminiModels.includes(id) && /gemini/i.test(id) && !/embedding|imagen|veo|tts|audio/i.test(id))
+          .sort((a, b) => (/flash/i.test(b) ? 1 : 0) - (/flash/i.test(a) ? 1 : 0))
+          .slice(0, 3);
+        for (const dynModel of dynamicModels) {
+          try {
+            const extracted = await callGeminiModel(dynModel);
+            if (extracted) return extracted;
+          } catch (err) {
+            providerErrors.push(`Gemini(${dynModel}:${err.message})`);
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   // 2. Try Groq Vision models (Llama 4 Scout / Maverick if enabled on org)
@@ -2509,10 +2554,18 @@ async function extractImageQuestionWithFallback({ base64Data = '', mimeType = 'i
     }
   }
 
+  const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim());
+  const formatVisionBlockReason = (baseReason) => {
+    if (hasGeminiKey && visionErr) {
+      return `GEMINI_API_KEY server par set hai lekin Vision call fail hua (${visionErr}). Key/quota ya internet check karein.`;
+    }
+    return baseReason;
+  };
+
   const rawOcr = String(ocrHint || '').trim();
   if (rawOcr.length < 6) {
     const err = new Error(
-      'Photo se question extract nahi ho paya (readable text nahi mila aur Vision API active nahi hai).'
+      formatVisionBlockReason('Photo se question extract nahi ho paya (readable text nahi mila aur Vision API active nahi hai).')
     );
     err.statusCode = 422;
     err.requiresVision = true;
@@ -2521,7 +2574,7 @@ async function extractImageQuestionWithFallback({ base64Data = '', mimeType = 'i
 
   const check = detectIncompleteStructureOcr(rawOcr);
   if (check.isIncompleteDiagram) {
-    const err = new Error(check.reason);
+    const err = new Error(formatVisionBlockReason(check.reason));
     err.statusCode = 422;
     err.requiresVision = true;
     err.rawOcr = rawOcr;
@@ -2531,7 +2584,9 @@ async function extractImageQuestionWithFallback({ base64Data = '', mimeType = 'i
   const cleaned = await cleanupOcrQuestionWithLlm(rawOcr);
   if (!cleaned || /NEEDS_VISION_DIAGRAM/i.test(cleaned)) {
     const err = new Error(
-      'Is photo mein diagram/chemical structure hai jo sirf OCR se sahi extract nahi ho sakta. Server par GEMINI_API_KEY Vision API add karein ya question text mein likhein.'
+      formatVisionBlockReason(
+        'Is photo mein diagram/chemical structure hai jo sirf OCR se sahi extract nahi ho sakta. Server par GEMINI_API_KEY Vision API add karein ya question text mein likhein.'
+      )
     );
     err.statusCode = 422;
     err.requiresVision = true;
