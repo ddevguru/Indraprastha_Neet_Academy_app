@@ -512,7 +512,8 @@ router.post('/student/tts', userAuth, async (req, res) => {
     if (!audioBuf) {
       return res.status(204).end();
     }
-    res.setHeader('Content-Type', 'audio/mpeg');
+    const isWav = audioBuf.slice(0, 4).toString('ascii') === 'RIFF';
+    res.setHeader('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg');
     res.setHeader('Content-Length', audioBuf.length);
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.send(audioBuf);

@@ -1668,6 +1668,109 @@ async function _fetchFreeIndianTtsMp3(text) {
   return Buffer.concat(bufs);
 }
 
+let _cachedWorkingGeminiTtsModel = null;
+
+function _pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM fmt chunk size
+  header.writeUInt16LE(1, 20); // PCM format = 1
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+async function _synthesizeGeminiTtsWav(cleanText) {
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
+  if (!geminiKey) return null;
+
+  const presets = [
+    ...(process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL.trim()] : []),
+    ...(_cachedWorkingGeminiTtsModel ? [_cachedWorkingGeminiTtsModel] : []),
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-lite-tts',
+    'gemini-2.5-flash-preview-tts',
+  ];
+
+  // Auto-discover any active TTS models on this key
+  let discoveredTts = [];
+  try {
+    const lr = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    if (lr.ok) {
+      const ld = await lr.json();
+      discoveredTts = (ld.models || [])
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter((id) => /tts/i.test(id));
+    }
+  } catch (_) {}
+
+  const ttsModels = [...new Set([...presets, ...discoveredTts])].slice(0, 5);
+  const spokenPrompt = `Read the following NEET tutoring script naturally in a warm, clear Indian Hinglish teacher voice at steady 1x pace (do NOT add extra words):\n${cleanText.slice(0, 1500)}`;
+
+  for (const modelName of ttsModels) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(14000),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: spokenPrompt }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: process.env.GEMINI_TTS_VOICE || 'Kore' },
+                },
+              },
+            },
+          }),
+        }
+      );
+      if (!resp.ok) {
+        const et = await resp.text().catch(() => '');
+        console.warn('[NAAI_GEMINI_TTS_WARN]', modelName, resp.status, et.slice(0, 160));
+        if (resp.status === 400 || resp.status === 403) break;
+        continue;
+      }
+      const data = await resp.json();
+      const parts = Array.isArray(data.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+      for (const p of parts) {
+        const inline = p?.inlineData || p?.inline_data;
+        if (inline?.data) {
+          const rawBuf = Buffer.from(inline.data, 'base64');
+          const mime = String(inline.mimeType || inline.mime_type || '').toLowerCase();
+          _cachedWorkingGeminiTtsModel = modelName;
+          if (rawBuf.slice(0, 4).toString('ascii') === 'RIFF' || mime.includes('mpeg') || mime.includes('mp3')) {
+            return rawBuf;
+          }
+          const rateMatch = mime.match(/rate=(\d+)/);
+          const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          return _pcmToWavBuffer(rawBuf, rate || 24000, 1, 16);
+        }
+      }
+    } catch (err) {
+      console.warn('[NAAI_GEMINI_TTS_ERR]', modelName, err.message);
+    }
+  }
+  return null;
+}
+
 async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
   const cleanText = normalizeScientificSpeech(String(text || ''));
   if (!cleanText) throw new Error('Text is required for TTS');
@@ -1723,6 +1826,10 @@ async function synthesizeSpeechMp3({ text, voice = 'coral' }) {
         }
       }
     }
+  }
+
+  if (!audioBuffer) {
+    audioBuffer = await _synthesizeGeminiTtsWav(cleanText);
   }
 
   if (!audioBuffer) {

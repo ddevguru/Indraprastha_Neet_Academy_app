@@ -168,15 +168,16 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
               continue;
             }
             int sc = 1;
-            if (isEnIn) sc += 10;
-            if (isHiIn) sc += 4;
+            // For Hinglish script, hi-IN reads Hindi words naturally while keeping Indian English accent on science terms
+            if (isHiIn) sc += 12;
+            if (isEnIn) sc += 7;
             // Prefer reliable on-device local Indian voice over flaky network voice that drops back to en-US
             if (!name.contains('network')) {
               sc += 6;
             } else {
               sc += 2;
             }
-            if (name.contains('ene') || name.contains('end') || name.contains('ena') || name.contains('hia') || name.contains('female')) {
+            if (name.contains('hia') || name.contains('hid') || name.contains('ene') || name.contains('end') || name.contains('female')) {
               sc += 3;
             }
             if (sc > bestScore) {
@@ -316,8 +317,14 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
           _backendTtsDisabled = true;
           return null;
         }
+        final isWav = bytes.length >= 4 &&
+            bytes[0] == 0x52 &&
+            bytes[1] == 0x49 &&
+            bytes[2] == 0x46 &&
+            bytes[3] == 0x46;
+        final ext = isWav ? 'wav' : 'mp3';
         final dir = await getTemporaryDirectory();
-        final file = File('${dir.path}/na_slide_${cacheKey.hashCode}.mp3');
+        final file = File('${dir.path}/na_slide_${cacheKey.hashCode}.$ext');
         await file.writeAsBytes(bytes, flush: true);
         _audioFileCache[cacheKey] = file;
         return file;

@@ -2146,6 +2146,8 @@ async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userP
     '   - 6-membered saturated ring containing an O heteroatom inside the ring + -COOH: number C1 at the ring carbon attached to -COOH, and count the shortest path around the ring to the O atom (e.g., O at C3 = oxane-3-carboxylic acid / tetrahydropyran-3-carboxylic acid; O at C4 = oxane-4-carboxylic acid / tetrahydropyran-4-carboxylic acid). State the exact heteroatom position clearly!',
     '   - 6-membered benzene ring (with circle/3 double bonds) + -OH = Phenol; check para/ortho/meta groups carefully (NO2, CH3, Cl, etc., e.g. 4-nitrophenol, 2,4,6-trinitrophenol / picric acid, 4-methylphenol / p-cresol).',
     '   - ONLY write "Acetic acid" or "CH3COOH" if CH3COOH / CH3-COOH is literally printed with NO ring!',
+    '   - FORBIDDEN VAGUE WORDS: NEVER write "cyclic acid", "cyclic carboxylic acid", "given ring acid", or "acid I" without writing the FULL EXACT IUPAC NAME (Benzoic acid, Cyclohexanecarboxylic acid, Oxane-3-carboxylic acid, Oxane-4-carboxylic acid, etc.)!',
+    '   - Copy the printed question stem WORD-FOR-WORD verbatim in English (for example: "The correct order of acidic strengths of the carboxylic acids is [NEET-II 2016]") — NEVER paraphrase it into Hinglish or write "cyclic acid".',
     '2. Count vertices, bridges, and double bonds accurately for cyclic/bicyclic/tricyclic/polycyclic structures, and compute exact molecular formula CₙHₘ where needed (e.g., isomer questions).',
     '3. For resonance / nitroethene / curved-arrow structures, record EVERY bond (C=C vs C-C, C=N vs C-N, N=O vs N-O⁻), every formal charge (+, -, ⊕) on the exact atom, and whether any atom violates the octet rule.',
     '4. For Physics/Biology diagrams, record every component, arrow direction, value, and label accurately.',
@@ -2254,7 +2256,7 @@ async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userP
       if (low === 'gemini-pro-latest') s += 22;
       if (low.includes('flash')) s += 15;
       if (low.includes('pro')) s += 10;
-      if (low.includes('lite')) s -= 20;
+      if (low.includes('lite')) s -= 60;
       if (low.includes('exp') || low.includes('preview')) s -= 5;
       return s;
     };
