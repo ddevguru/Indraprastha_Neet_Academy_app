@@ -2370,6 +2370,178 @@ async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voi
   return String(data.text || '').trim();
 }
 
+function detectIncompleteStructureOcr(ocrText) {
+  const raw = String(ocrText || '').trim();
+  if (!raw || raw.length < 6) {
+    return { isIncompleteDiagram: true, reason: 'Photo mein readable question text nahi mila.' };
+  }
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // Common stems where visual structure / diagram / ring connectivity is essential
+  const diagramStem =
+    /\b(isomer of others|contributing structure|resonating structure|following compound|following structure|given structure|given figure|shown in (the )?figure|shown below|shown above|above diagram|circuit shown|following graph|identify [a-z]\b|major product|product [a-z]\b)\b/i.test(
+      raw
+    );
+  const acidStrengthCompoundStem =
+    /\b(acidic strength|basic strength|most acidic|most basic|least acidic|stability order)\b/i.test(raw) &&
+    /\b(carboxylic acids|compound|compounds|following)\b/i.test(raw);
+
+  // Check if options compare labels like I, II, III (without defining their IUPAC names)
+  const comparesRomanLabels =
+    /\b(?:III|II)\s*[><=,]|\bI\s*[><=]\s*II\b/i.test(raw) ||
+    ((raw.match(/\b(?:I|II|III|IV)\b/g) || []).length >= 3 && acidStrengthCompoundStem);
+  const hasFullIupacNames =
+    /\b(?:acid|phenol|cresol|benzene|cyclohexane|oxane|pyran|butane|pentane|methane|ethane|propane|aniline|toluene|ester|ketone|aldehyde|nitrile|amide)\b/i.test(
+      raw.replace(/\bcarboxylic acids?\b/gi, '')
+    );
+
+  // Isolated chemical fragments typical of partial bond-line OCR (COOH, OH, NO2, I, II, III, CH2, +)
+  const bodyLines = lines.slice(1);
+  const fragmentTokens = raw.match(/\b(?:COOH|OH|NO2|O2N|CH3|CH2|CH|NH2|NH|SH|CN|CHO|Cl|Br|I|II|III|IV)\b/g) || [];
+  const optionMarkers = raw.match(/(?:^|\s)(\([A-Da-d1-4]\)|[A-Da-d]\))/g) || [];
+  const hasRealWordsInOptions = bodyLines.filter(
+    (l) => !/^(\(?[A-Da-d1-4]\)?|[I]{1,3}|IV|OH|COOH|NO2|O2N|CH2|CH3|N|O|[+\-⊕=0-9\s]+)$/i.test(l) && l.length > 10
+  ).length;
+
+  if (comparesRomanLabels && !hasFullIupacNames) {
+    return {
+      isIncompleteDiagram: true,
+      reason:
+        'Is photo mein labeled chemical structures (I, II, III) drawn hain jo sirf text OCR se read nahi ho sakte. Galat answer se bachne ke liye Vision AI (GEMINI_API_KEY) zaroori hai.',
+    };
+  }
+
+  if ((diagramStem || acidStrengthCompoundStem) && (hasRealWordsInOptions < 2 || fragmentTokens.length >= 2)) {
+    return {
+      isIncompleteDiagram: true,
+      reason:
+        'Is photo mein chemical ring/structure ya diagram hai jo text OCR se poora read nahi ho sakta. Galat answer se bachne ke liye Vision AI (GEMINI_API_KEY) zaroori hai.',
+    };
+  }
+
+  // Only tiny fragments and almost no sentence prose at all
+  const normalWords = raw.match(/[a-zA-Z]{4,}/g) || [];
+  if (normalWords.length < 3 && optionMarkers.length < 2) {
+    return {
+      isIncompleteDiagram: true,
+      reason: 'Photo mein sirf diagram ya adhoore symbols hain — Vision AI (GEMINI_API_KEY) ke bina text extract nahi ho sakta.',
+    };
+  }
+
+  return { isIncompleteDiagram: false, reason: '' };
+}
+
+async function cleanupOcrQuestionWithLlm(ocrText) {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqBaseUrl = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+  if (!groqKey) return String(ocrText || '').trim();
+
+  const models = [
+    ...new Set([
+      (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(),
+      'openai/gpt-oss-20b',
+      'qwen/qwen3.8-27b',
+    ]),
+  ];
+
+  const systemPrompt = [
+    'You clean raw OCR text extracted from a NEET Physics/Chemistry/Biology MCQ photo into crisp, well-formatted plain text.',
+    'STRICT RULES:',
+    '1. Preserve the exact meaning, numerical values, formulas, units, and options (A), (B), (C), (D) from the OCR text. Clean up broken line wraps, 2-column merges, watermarks (like PW, Question 9), and stray OCR noise.',
+    '2. Format cleanly: question stem first, then each option on its own line starting with (A), (B), (C), (D).',
+    '3. CRITICAL SAFETY RULE: NEVER guess, invent, or hallucinate missing cyclic rings, chemical bond-line structures, substituent positions, formal charges, arrows, circuit diagrams, or missing options that are NOT explicitly readable in the OCR text.',
+    '4. If the OCR text asks about drawn compounds/structures/diagrams/circuits/graphs, OR compares labels like I, II, III / (A) III > II > I where what I, II, III actually look like is missing or only partial fragments (e.g. COOH, OH) appear in the OCR, output ONLY the exact token: NEEDS_VISION_DIAGRAM',
+    '5. Do NOT answer or explain the question. Return ONLY the formatted question text (or NEEDS_VISION_DIAGRAM).',
+  ].join('\n');
+
+  for (const modelName of models) {
+    try {
+      const resp = await fetch(`${groqBaseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`,
+        },
+        body: JSON.stringify({
+          model: modelName,
+          temperature: 0.05,
+          max_tokens: 900,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `Raw OCR text:\n${String(ocrText || '').trim()}` },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const cleaned = String(data.choices?.[0]?.message?.content || '').trim();
+        if (cleaned) return cleaned;
+      }
+    } catch (err) {
+      console.warn('[NAAI_OCR_CLEANUP_WARN]', modelName, err.message);
+    }
+  }
+  return String(ocrText || '').trim();
+}
+
+async function extractImageQuestionWithFallback({ base64Data = '', mimeType = 'image/jpeg', ocrHint = '' }) {
+  const cleanB64 = String(base64Data || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
+  let visionErr = '';
+
+  if (cleanB64) {
+    try {
+      const extracted = await extractQuestionFromImage({
+        base64Data: cleanB64,
+        mimeType,
+        userPrompt: ocrHint,
+      });
+      if (extracted && extracted.trim().length >= 6) {
+        return { success: true, method: 'vision', text: extracted.trim() };
+      }
+    } catch (err) {
+      visionErr = err.message || 'Vision unavailable';
+      console.warn('[NAAI_VISION_EXTRACT_FALLBACK]', visionErr);
+    }
+  }
+
+  const rawOcr = String(ocrHint || '').trim();
+  if (rawOcr.length < 6) {
+    const err = new Error(
+      'Photo se question extract nahi ho paya (readable text nahi mila aur Vision API active nahi hai).'
+    );
+    err.statusCode = 422;
+    err.requiresVision = true;
+    throw err;
+  }
+
+  const check = detectIncompleteStructureOcr(rawOcr);
+  if (check.isIncompleteDiagram) {
+    const err = new Error(check.reason);
+    err.statusCode = 422;
+    err.requiresVision = true;
+    err.rawOcr = rawOcr;
+    throw err;
+  }
+
+  const cleaned = await cleanupOcrQuestionWithLlm(rawOcr);
+  if (!cleaned || /NEEDS_VISION_DIAGRAM/i.test(cleaned)) {
+    const err = new Error(
+      'Is photo mein diagram/chemical structure hai jo sirf OCR se sahi extract nahi ho sakta. Server par GEMINI_API_KEY Vision API add karein ya question text mein likhein.'
+    );
+    err.statusCode = 422;
+    err.requiresVision = true;
+    err.rawOcr = rawOcr;
+    throw err;
+  }
+
+  return { success: true, method: 'ocr_cleanup', text: cleaned };
+}
+
 module.exports = {
   ensureNaAiSchemaAndSeed,
   hybridRetrieve,
@@ -2377,6 +2549,7 @@ module.exports = {
   ingestPdfSource,
   ingestYoutubeSource,
   extractQuestionFromImage,
+  extractImageQuestionWithFallback,
   transcribeAudio,
 };
 

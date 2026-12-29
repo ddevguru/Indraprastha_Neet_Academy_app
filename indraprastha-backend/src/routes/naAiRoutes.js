@@ -9,6 +9,7 @@ const {
   ingestPdfSource,
   ingestYoutubeSource,
   extractQuestionFromImage,
+  extractImageQuestionWithFallback,
   transcribeAudio,
 } = require('../services/naAiService');
 const {
@@ -184,6 +185,33 @@ router.post('/student/transcribe', userAuth, upload.single('audio'), async (req,
   } catch (err) {
     console.error('[NAAI_TRANSCRIBE_ERROR]', err);
     res.status(500).json({ error: err.message || 'Voice transcription failed' });
+  }
+});
+
+router.post('/student/extract-image', userAuth, upload.single('image'), async (req, res) => {
+  try {
+    const rawImgB64 = req.file ? req.file.buffer.toString('base64') : req.body?.image_base64 || '';
+    const effectiveMime = req.file ? req.file.mimetype : req.body?.image_mime || 'image/jpeg';
+    const ocrHint = String(req.body?.ocr_hint || '').trim();
+
+    if (!rawImgB64 && !ocrHint) {
+      return res.status(400).json({ error: 'Image or OCR hint is required' });
+    }
+
+    const result = await extractImageQuestionWithFallback({
+      base64Data: rawImgB64,
+      mimeType: effectiveMime,
+      ocrHint,
+    });
+    res.json(result);
+  } catch (err) {
+    console.warn('[NAAI_EXTRACT_IMAGE_WARN]', err.message);
+    res.status(err.statusCode || 500).json({
+      success: false,
+      requires_vision: Boolean(err.requiresVision),
+      raw_ocr: err.rawOcr || '',
+      error: err.message || 'Could not extract question from image',
+    });
   }
 });
 

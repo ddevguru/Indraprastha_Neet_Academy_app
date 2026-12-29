@@ -212,6 +212,94 @@ class _NaAiScreenState extends State<NaAiScreen> {
     );
   }
 
+  String _formatExtractedOcrText(RecognizedText recognized) {
+    final lines = <TextLine>[];
+    for (final block in recognized.blocks) {
+      for (final line in block.lines) {
+        final txt = line.text.trim();
+        if (txt.isEmpty) continue;
+        // Skip common app header/watermark artifacts like PW badge
+        if (RegExp(r'^(?:PW|P\s*W|Question\s*\d*)$', caseSensitive: false).hasMatch(txt)) {
+          continue;
+        }
+        lines.add(line);
+      }
+    }
+
+    if (lines.isEmpty) {
+      return recognized.text
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .join('\n')
+          .trim();
+    }
+
+    // Compute dynamic row merge tolerance from median text height
+    final heights = lines.map((l) => l.boundingBox.height.abs()).where((h) => h > 0).toList()..sort();
+    final medianH = heights.isEmpty ? 28.0 : heights[heights.length ~/ 2];
+    final rowTolerance = (medianH * 0.48).clamp(10.0, 28.0);
+
+    // Sort top-to-bottom, grouping horizontal same-row lines left-to-right
+    lines.sort((a, b) {
+      final dy = (a.boundingBox.top - b.boundingBox.top).abs();
+      if (dy <= rowTolerance) {
+        return a.boundingBox.left.compareTo(b.boundingBox.left);
+      }
+      return a.boundingBox.top.compareTo(b.boundingBox.top);
+    });
+
+    final rows = <List<TextLine>>[];
+    for (final line in lines) {
+      if (rows.isEmpty) {
+        rows.add([line]);
+      } else {
+        final prevTop = rows.last.first.boundingBox.top;
+        if ((line.boundingBox.top - prevTop).abs() <= rowTolerance) {
+          rows.last.add(line);
+        } else {
+          rows.add([line]);
+        }
+      }
+    }
+
+    final formattedRows = <String>[];
+    for (final row in rows) {
+      row.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+      // Separate clearly separated horizontal columns (e.g. 2-column MCQ options)
+      final rowParts = <String>[];
+      for (var i = 0; i < row.length; i++) {
+        final t = row[i].text.trim();
+        if (t.isEmpty) continue;
+        if (i > 0) {
+          final gap = row[i].boundingBox.left - row[i - 1].boundingBox.right;
+          if (gap > medianH * 3.5 && RegExp(r'^(\(?[A-Da-d1-4]\)|[A-Da-d]\b|[I]{1,3}\b)').hasMatch(t)) {
+            rowParts.add('\n$t');
+            continue;
+          }
+        }
+        rowParts.add(t);
+      }
+      final joined = rowParts.join(' ').replaceAll(' \n', '\n').trim();
+      if (joined.isNotEmpty) formattedRows.add(joined);
+    }
+
+    var out = formattedRows.join('\n');
+    // Put inline MCQ options onto clean lines when merged
+    out = out.replaceAllMapped(
+      RegExp(r'\s+(?=(\([A-Da-d1-4]\)|[A-Da-d]\))\s+)'),
+      (_) => '\n',
+    );
+    return out.trim();
+  }
+
+  String _mimeFromPath(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
       final picked = await _picker.pickImage(
@@ -219,53 +307,80 @@ class _NaAiScreenState extends State<NaAiScreen> {
         imageQuality: 90,
         maxWidth: 1600,
       );
-      if (picked == null) return;
-      final lower = picked.path.toLowerCase();
-      final mime = lower.endsWith('.png')
-          ? 'image/png'
-          : lower.endsWith('.webp')
-              ? 'image/webp'
-              : 'image/jpeg';
-      if (!mounted) return;
+      if (picked == null || !mounted) return;
+
       setState(() {
         _extractingPhotoText = true;
+        _selectedImage = null;
+        _selectedImageMime = null;
         _error = null;
-        _statusHint = 'Reading question text from photo...';
+        _statusHint = 'Photo se question extract ho raha hai...';
       });
+
+      final bytes = await picked.readAsBytes();
+      final imgB64 = base64Encode(bytes);
+      final imgMime = _mimeFromPath(picked.path);
 
       String ocrText = '';
       final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
       try {
         final recognized = await recognizer.processImage(InputImage.fromFilePath(picked.path));
-        ocrText = recognized.text
-            .split('\n')
-            .map((line) => line.trim())
-            .where((line) => line.isNotEmpty)
-            .join(' ')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
+        ocrText = _formatExtractedOcrText(recognized);
       } catch (_) {
       } finally {
         await recognizer.close();
       }
 
+      String finalExtracted = '';
+      String extractMethod = 'ocr';
+      try {
+        final res = await _repo.extractImageQuestion(
+          imageBase64: imgB64,
+          imageMime: imgMime,
+          ocrHint: ocrText,
+        );
+        finalExtracted = res.text;
+        extractMethod = res.method;
+      } on NaAiImageExtractException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _extractingPhotoText = false;
+          _selectedImage = null;
+          _selectedImageMime = null;
+          _statusHint = null;
+          _error = e.message;
+        });
+        return;
+      } catch (_) {
+        // Offline / network fallback only when OCR produced substantial prose text
+        final wordCount = RegExp(r'[a-zA-Z]{3,}').allMatches(ocrText).length;
+        if (ocrText.length >= 12 && wordCount >= 4) {
+          finalExtracted = ocrText;
+          extractMethod = 'ocr_offline';
+        }
+      }
+
       if (!mounted) return;
-      if (ocrText.length >= 8) {
+      if (finalExtracted.length >= 6) {
         final existing = _doubtCtrl.text.trim();
-        _doubtCtrl.text = existing.isEmpty ? ocrText : '$existing\n$ocrText';
+        _doubtCtrl.text = existing.isEmpty ? finalExtracted : '$existing\n$finalExtracted';
         _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
         setState(() {
           _extractingPhotoText = false;
-          _selectedImage = File(picked.path);
-          _selectedImageMime = mime;
-          _statusHint = 'Photo attached (keeps structures & diagrams). Tap × on thumbnail if text-only.';
+          _selectedImage = null;
+          _selectedImageMime = null;
+          _error = null;
+          _statusHint = extractMethod == 'vision'
+              ? 'Vision AI se question & structure extract ho gaya! Review karke Send karein.'
+              : 'Photo ka question text format ho gaya! Ek baar check karke Send karein.';
         });
       } else {
         setState(() {
           _extractingPhotoText = false;
-          _selectedImage = File(picked.path);
-          _selectedImageMime = mime;
-          _statusHint = 'Photo attached — diagram/structure will be read when you tap Solve Live.';
+          _selectedImage = null;
+          _selectedImageMime = null;
+          _statusHint = null;
+          _error = 'Photo mein readable text nahi mila ya structure Vision AI ke bina read nahi ho sakta.';
         });
       }
     } catch (e) {
@@ -943,10 +1058,9 @@ class _NaAiScreenState extends State<NaAiScreen> {
                       child: TextField(
                         controller: _doubtCtrl,
                         minLines: 2,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.send,
+                        maxLines: 7,
+                        textInputAction: TextInputAction.newline,
                         onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _submitDoubt(),
                         style: TextStyle(color: textCol, fontSize: 14),
                         decoration: InputDecoration(
                           filled: false,

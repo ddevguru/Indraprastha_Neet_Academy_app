@@ -6,6 +6,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/api_constants.dart';
 import '../models/na_ai_models.dart';
 
+class NaAiImageExtractException implements Exception {
+  final String message;
+  final bool requiresVision;
+  final String rawOcr;
+
+  const NaAiImageExtractException(
+    this.message, {
+    this.requiresVision = false,
+    this.rawOcr = '',
+  });
+
+  @override
+  String toString() => message;
+}
+
 class NaAiRepository {
   Future<Map<String, String>> _headers() async {
     final prefs = await SharedPreferences.getInstance();
@@ -172,6 +187,48 @@ class NaAiRepository {
     }
     final data = jsonDecode(res.body);
     return (data['text'] ?? '').toString().trim();
+  }
+
+  Future<({String text, String method})> extractImageQuestion({
+    required String imageBase64,
+    String imageMime = 'image/jpeg',
+    String ocrHint = '',
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/na-ai/student/extract-image'),
+          headers: await _headers(),
+          body: jsonEncode({
+            'image_base64': imageBase64,
+            'image_mime': imageMime,
+            'ocr_hint': ocrHint,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      final msg = data['error']?.toString() ?? 'Could not extract question from photo (${res.statusCode})';
+      throw NaAiImageExtractException(
+        msg,
+        requiresVision: data['requires_vision'] == true,
+        rawOcr: data['raw_ocr']?.toString() ?? '',
+      );
+    }
+
+    final text = (data['text'] ?? '').toString().trim();
+    if (text.isEmpty) {
+      throw const NaAiImageExtractException('Extracted question text is empty.');
+    }
+    return (
+      text: text,
+      method: (data['method'] ?? 'vision').toString(),
+    );
   }
 
   Future<void> submitFeedback({required int rating, String comment = ''}) async {
