@@ -2,6 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const pdfParse = require('pdf-parse');
 
+let _cachedWorkingGeminiModel = null;
+let _cachedGeminiModels = [];
+let _cachedGeminiModelsExpiry = 0;
+
 const VALIDATED_SVG_DIAGRAMS = [
   {
     id: 'taxonomic_hierarchy',
@@ -2177,10 +2181,10 @@ async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userP
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
   if (geminiKey) {
     let invalidKeyOrPermission = false;
-    const callGeminiModel = async (geminiModel, useExtendedConfig = true) => {
+    const callGeminiModel = async (geminiModel, useExtendedConfig = true, retryOn503 = true) => {
       const genCfg = { temperature: 0.0, maxOutputTokens: 4096 };
       if (useExtendedConfig) {
-        if (/gemini-2\.(5|0)/i.test(geminiModel)) {
+        if (/gemini-(?:2|3|4|flash-latest|pro-latest)/i.test(geminiModel) && !/lite/i.test(geminiModel)) {
           genCfg.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
         }
         if (/gemini-2\.5-(flash|pro)/i.test(geminiModel) && !/lite/i.test(geminiModel)) {
@@ -2213,12 +2217,19 @@ async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userP
           parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join('\n').trim() ||
           parts.filter((p) => p && typeof p.text === 'string').map((p) => p.text).join('\n').trim()
         );
-        if (extracted) return extracted;
+        if (extracted) {
+          _cachedWorkingGeminiModel = geminiModel;
+          return extracted;
+        }
         providerErrors.push(`Gemini(${geminiModel}:empty_response)`);
       } else {
         const errTxt = await resp.text().catch(() => '');
         if (resp.status === 400 && useExtendedConfig && /Unknown name|mediaResolution|thinkingConfig/i.test(errTxt)) {
-          return await callGeminiModel(geminiModel, false);
+          return await callGeminiModel(geminiModel, false, retryOn503);
+        }
+        if (resp.status === 503 && retryOn503) {
+          await new Promise((r) => setTimeout(r, 600));
+          return await callGeminiModel(geminiModel, useExtendedConfig, false);
         }
         if ((resp.status === 400 && /API key not valid/i.test(errTxt)) || resp.status === 401 || resp.status === 403) {
           invalidKeyOrPermission = true;
@@ -2233,51 +2244,81 @@ async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userP
       return '';
     };
 
-    const geminiModels = [
-      ...new Set([
-        ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL.trim()] : []),
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-2.5-pro',
-      ]),
-    ];
+    const scoreGeminiVisionModel = (id) => {
+      const low = id.toLowerCase();
+      let s = 0;
+      if (low.includes('3.8') || low.includes('3.6') || low.includes('gemini-4')) s += 40;
+      else if (low.includes('gemini-3')) s += 32;
+      else if (low.includes('gemini-2.5')) s += 20;
+      if (low === 'gemini-flash-latest') s += 28;
+      if (low === 'gemini-pro-latest') s += 22;
+      if (low.includes('flash')) s += 15;
+      if (low.includes('pro')) s += 10;
+      if (low.includes('lite')) s -= 20;
+      if (low.includes('exp') || low.includes('preview')) s -= 5;
+      return s;
+    };
 
-    for (const geminiModel of geminiModels) {
+    let candidateModels = [];
+    if (process.env.GEMINI_VISION_MODEL) {
+      candidateModels.push(process.env.GEMINI_VISION_MODEL.trim());
+    }
+    if (_cachedWorkingGeminiModel) {
+      candidateModels.push(_cachedWorkingGeminiModel);
+    }
+
+    // Discover active non-image Gemini models live for this API key (cached 15 min)
+    if (!_cachedGeminiModels.length || Date.now() > _cachedGeminiModelsExpiry) {
+      try {
+        const listResp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
+          { signal: AbortSignal.timeout(5000) }
+        );
+        if (listResp.ok) {
+          const listData = await listResp.json();
+          const discovered = (listData.models || [])
+            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map((m) => String(m.name || '').replace(/^models\//, ''))
+            .filter(
+              (id) =>
+                id &&
+                /gemini/i.test(id) &&
+                !/embedding|imagen|veo|tts|audio|-image|image-|computer-use|robotics|deep-research|customtools/i.test(id)
+            )
+            .sort((a, b) => scoreGeminiVisionModel(b) - scoreGeminiVisionModel(a));
+          if (discovered.length > 0) {
+            _cachedGeminiModels = discovered;
+            _cachedGeminiModelsExpiry = Date.now() + 15 * 60 * 1000;
+          }
+        } else {
+          const errTxt = await listResp.text().catch(() => '');
+          if ((listResp.status === 400 && /API key not valid/i.test(errTxt)) || listResp.status === 401 || listResp.status === 403) {
+            invalidKeyOrPermission = true;
+            providerErrors.push(`Gemini(key:${listResp.status})`);
+          }
+        }
+      } catch (_) {}
+    }
+
+    const fallbackPresets = [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-flash-latest',
+      'gemini-pro-latest',
+      'gemini-flash-lite-latest',
+    ];
+    candidateModels = [...new Set([...candidateModels, ..._cachedGeminiModels, ...fallbackPresets])].slice(0, 6);
+
+    for (const geminiModel of candidateModels) {
       if (invalidKeyOrPermission) break;
       try {
         const extracted = await callGeminiModel(geminiModel);
         if (extracted) return extracted;
       } catch (err) {
+        if (_cachedWorkingGeminiModel === geminiModel) _cachedWorkingGeminiModel = null;
         console.warn('[NAAI_GEMINI_VISION_ERR]', geminiModel, err.message);
         providerErrors.push(`Gemini(${geminiModel}:${err.message})`);
       }
-    }
-
-    // Auto-discover active Gemini models only if key is valid & preset IDs failed (e.g. model name change)
-    if (!invalidKeyOrPermission) {
-      try {
-        const listResp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
-          { signal: AbortSignal.timeout(6000) }
-        );
-        if (listResp.ok) {
-          const listData = await listResp.json();
-          const dynamicModels = (listData.models || [])
-            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-            .map((m) => String(m.name || '').replace(/^models\//, ''))
-            .filter((id) => id && !geminiModels.includes(id) && /gemini/i.test(id) && !/embedding|imagen|veo|tts|audio|lite/i.test(id))
-            .sort((a, b) => (/flash/i.test(b) ? 1 : 0) - (/flash/i.test(a) ? 1 : 0))
-            .slice(0, 2);
-          for (const dynModel of dynamicModels) {
-            try {
-              const extracted = await callGeminiModel(dynModel);
-              if (extracted) return extracted;
-            } catch (err) {
-              providerErrors.push(`Gemini(${dynModel}:${err.message})`);
-            }
-          }
-        }
-      } catch (_) {}
     }
   }
 
