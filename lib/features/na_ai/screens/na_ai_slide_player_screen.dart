@@ -72,6 +72,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   double _ttsProgressTarget = 0.0;
   double _playbackSpeed = 1.0;
   bool _backendTtsDisabled = false;
+  int _backendTtsMisses = 0;
   int _activeSpokenLen = 1;
   bool _ttsSpeaking = false;
   late final Future<void> _ttsInitFuture;
@@ -314,9 +315,14 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         final spoken = ScientificSpeechNormalizer.normalize(text);
         final bytes = await _repo.fetchTtsAudioBytes(spoken, voice: 'coral');
         if (bytes == null || bytes.isEmpty) {
-          _backendTtsDisabled = true;
+          _backendTtsMisses++;
+          if (_backendTtsMisses >= 3) {
+            _backendTtsDisabled = true;
+          }
+          _audioPrefetchFutures.remove(cacheKey);
           return null;
         }
+        _backendTtsMisses = 0;
         final isWav = bytes.length >= 4 &&
             bytes[0] == 0x52 &&
             bytes[1] == 0x49 &&
@@ -329,6 +335,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         _audioFileCache[cacheKey] = file;
         return file;
       } catch (_) {
+        _audioPrefetchFutures.remove(cacheKey);
         return null;
       }
     }();

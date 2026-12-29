@@ -1669,6 +1669,9 @@ async function _fetchFreeIndianTtsMp3(text) {
 }
 
 let _cachedWorkingGeminiTtsModel = null;
+let _cachedDiscoveredTtsModels = [];
+let _cachedTtsModelsExpiry = 0;
+let _geminiTtsQueue = Promise.resolve();
 
 function _pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
   const byteRate = (sampleRate * channels * bitsPerSample) / 8;
@@ -1690,85 +1693,134 @@ function _pcmToWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSam
   return Buffer.concat([header, pcmBuffer]);
 }
 
-async function _synthesizeGeminiTtsWav(cleanText) {
-  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
-  if (!geminiKey) return null;
-
-  const presets = [
-    ...(process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL.trim()] : []),
-    ...(_cachedWorkingGeminiTtsModel ? [_cachedWorkingGeminiTtsModel] : []),
-    'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
-    'gemini-2.5-flash-preview-tts',
-  ];
-
-  // Auto-discover any active TTS models on this key
-  let discoveredTts = [];
-  try {
-    const lr = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
-      { signal: AbortSignal.timeout(4000) }
-    );
-    if (lr.ok) {
-      const ld = await lr.json();
-      discoveredTts = (ld.models || [])
-        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-        .map((m) => String(m.name || '').replace(/^models\//, ''))
-        .filter((id) => /tts/i.test(id));
-    }
-  } catch (_) {}
-
-  const ttsModels = [...new Set([...presets, ...discoveredTts])].slice(0, 5);
-  const spokenPrompt = `Read the following NEET tutoring script naturally in a warm, clear Indian Hinglish teacher voice at steady 1x pace (do NOT add extra words):\n${cleanText.slice(0, 1500)}`;
-
-  for (const modelName of ttsModels) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+async function _runGeminiTtsCall({ geminiKey, modelName, scriptText, useSystemInstr = true, retryOnRateLimit = true }) {
+  const body = {
+    contents: [{ parts: [{ text: scriptText }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: process.env.GEMINI_TTS_VOICE || 'Kore' },
+        },
+      },
+    },
+  };
+  if (useSystemInstr) {
+    body.systemInstruction = {
+      parts: [
         {
-          method: 'POST',
-          signal: AbortSignal.timeout(14000),
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: spokenPrompt }] }],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: process.env.GEMINI_TTS_VOICE || 'Kore' },
-                },
-              },
-            },
-          }),
-        }
-      );
-      if (!resp.ok) {
-        const et = await resp.text().catch(() => '');
-        console.warn('[NAAI_GEMINI_TTS_WARN]', modelName, resp.status, et.slice(0, 160));
-        if (resp.status === 400 || resp.status === 403) break;
-        continue;
+          text: 'Speak naturally in a warm, clear Indian Hindi-English (Hinglish) tutor accent at a steady 1x pace. Read ONLY the exact text provided without adding any extra words.',
+        },
+      ],
+    };
+  }
+
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+    {
+      method: 'POST',
+      signal: AbortSignal.timeout(18000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }
+  );
+
+  if (!resp.ok) {
+    const et = await resp.text().catch(() => '');
+    if (resp.status === 400 && useSystemInstr && /systemInstruction|instruction|not supported|not enabled/i.test(et)) {
+      return await _runGeminiTtsCall({ geminiKey, modelName, scriptText, useSystemInstr: false, retryOnRateLimit });
+    }
+    if ((resp.status === 429 || resp.status === 503) && retryOnRateLimit) {
+      await new Promise((r) => setTimeout(r, 2500));
+      return await _runGeminiTtsCall({ geminiKey, modelName, scriptText, useSystemInstr, retryOnRateLimit: false });
+    }
+    console.warn('[NAAI_GEMINI_TTS_WARN]', modelName, resp.status, et.slice(0, 160));
+    return { buf: null, fatal: resp.status === 400 || resp.status === 403 };
+  }
+
+  const data = await resp.json();
+  const parts = Array.isArray(data.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+  for (const p of parts) {
+    const inline = p?.inlineData || p?.inline_data;
+    if (inline?.data) {
+      const rawBuf = Buffer.from(inline.data, 'base64');
+      const mime = String(inline.mimeType || inline.mime_type || '').toLowerCase();
+      _cachedWorkingGeminiTtsModel = modelName;
+      if (rawBuf.slice(0, 4).toString('ascii') === 'RIFF' || mime.includes('mpeg') || mime.includes('mp3')) {
+        return { buf: rawBuf, fatal: false };
       }
-      const data = await resp.json();
-      const parts = Array.isArray(data.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
-      for (const p of parts) {
-        const inline = p?.inlineData || p?.inline_data;
-        if (inline?.data) {
-          const rawBuf = Buffer.from(inline.data, 'base64');
-          const mime = String(inline.mimeType || inline.mime_type || '').toLowerCase();
-          _cachedWorkingGeminiTtsModel = modelName;
-          if (rawBuf.slice(0, 4).toString('ascii') === 'RIFF' || mime.includes('mpeg') || mime.includes('mp3')) {
-            return rawBuf;
-          }
-          const rateMatch = mime.match(/rate=(\d+)/);
-          const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-          return _pcmToWavBuffer(rawBuf, rate || 24000, 1, 16);
-        }
-      }
-    } catch (err) {
-      console.warn('[NAAI_GEMINI_TTS_ERR]', modelName, err.message);
+      const rateMatch = mime.match(/rate=(\d+)/);
+      const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+      return { buf: _pcmToWavBuffer(rawBuf, rate || 24000, 1, 16), fatal: false };
     }
   }
-  return null;
+  return { buf: null, fatal: false };
+}
+
+function _synthesizeGeminiTtsWav(cleanText) {
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
+  if (!geminiKey) return Promise.resolve(null);
+
+  const task = async () => {
+    // Auto-discover any active TTS models once and cache for 30 min
+    if (!_cachedDiscoveredTtsModels.length || Date.now() > _cachedTtsModelsExpiry) {
+      try {
+        const lr = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
+          { signal: AbortSignal.timeout(4000) }
+        );
+        if (lr.ok) {
+          const ld = await lr.json();
+          const found = (ld.models || [])
+            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map((m) => String(m.name || '').replace(/^models\//, ''))
+            .filter((id) => /tts/i.test(id));
+          if (found.length > 0) {
+            _cachedDiscoveredTtsModels = found;
+            _cachedTtsModelsExpiry = Date.now() + 30 * 60 * 1000;
+          }
+        }
+      } catch (_) {}
+    }
+
+    const presets = [
+      ...(process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL.trim()] : []),
+      ...(_cachedWorkingGeminiTtsModel ? [_cachedWorkingGeminiTtsModel] : []),
+      'gemini-3.8-flash-tts',
+      'gemini-3.8-flash-lite-tts',
+      'gemini-2.5-flash-preview-tts',
+    ];
+    const ttsModels = [...new Set([...presets, ..._cachedDiscoveredTtsModels])].slice(0, 4);
+    const scriptText = String(cleanText || '').slice(0, 1400).trim();
+
+    for (const modelName of ttsModels) {
+      try {
+        const { buf, fatal } = await _runGeminiTtsCall({ geminiKey, modelName, scriptText });
+        if (buf) {
+          await new Promise((r) => setTimeout(r, 550));
+          return buf;
+        }
+        // If our locked working model hit a rate-limit burst, wait once more and retry it so all slides keep the same voice
+        if (!fatal && _cachedWorkingGeminiTtsModel === modelName) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const retry = await _runGeminiTtsCall({ geminiKey, modelName, scriptText, retryOnRateLimit: false });
+          if (retry.buf) {
+            await new Promise((r) => setTimeout(r, 550));
+            return retry.buf;
+          }
+        }
+        if (fatal) break;
+      } catch (err) {
+        if (_cachedWorkingGeminiTtsModel === modelName) _cachedWorkingGeminiTtsModel = null;
+        console.warn('[NAAI_GEMINI_TTS_ERR]', modelName, err.message);
+      }
+    }
+    return null;
+  };
+
+  const queued = _geminiTtsQueue.then(task, task);
+  _geminiTtsQueue = queued.catch(() => null);
+  return queued;
 }
 
 async function synthesizeSpeechMp3({ text, voice = 'coral' }) {

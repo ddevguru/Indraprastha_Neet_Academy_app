@@ -388,7 +388,7 @@ class NaAiRepository {
             headers: await _headers(),
             body: jsonEncode({'text': text, 'voice': voice}),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 24));
       if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
         return res.bodyBytes;
       }
