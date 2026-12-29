@@ -236,13 +236,16 @@ function normalizeScientificSpeech(rawText) {
   s = s
     .replace(/[*_`#]/g, ' ')
     .replace(/\|/g, ', ')
+    .replace(/\u2011/g, '-')
+    .replace(/(^|\s)[\u2013\u2014−-]([IMR])(?=\s|\b|[.,;:])/g, '$1minus $2')
+    .replace(/(^|\s)\+([IMR])(?=\s|\b|[.,;:])/g, '$1plus $2')
+    .replace(/(^|\s)[\u2013\u2014−-](COOH|OH|NO₂|NO2|CH₃|CH3|NH₂|NH2|CHO|CN)\b/g, '$1$2')
     .replace(/([\u2013\u2014-])(?=\d)/g, (m, dash, offset) => {
       const prev = offset > 0 ? s[offset - 1] : '';
-      return !prev || /[\s=(+\[,]/.test(prev) ? '-' : dash;
+      return !prev || /[\s=(+\[,]/.test(prev) ? '-' : ' ';
     })
     .replace(/\s[\u2013\u2014]\s/g, ', ')
-    .replace(/[\u2013\u2014]/g, ', ')
-    .replace(/\u2011/g, '-');
+    .replace(/[\u2013\u2014]/g, ' ');
 
   s = s.replace(/\(([a-dA-D])\)/g, (_, l) => `Option ${l.toUpperCase()}, `);
 

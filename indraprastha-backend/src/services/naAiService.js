@@ -2128,7 +2128,7 @@ async function ingestYoutubeSource(pool, { sourceId, subjectId, classId, chapter
   }
 }
 
-async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', userPrompt = '' }) {
+async function _runVisionExtraction({ base64Data, mimeType = 'image/jpeg', userPrompt = '', includeVisualSolution = false }) {
   const cleanB64 = String(base64Data || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
   if (!cleanB64) throw new Error('Image data is empty');
   const dataUrl = `data:${mimeType};base64,${cleanB64}`;
@@ -2146,15 +2146,27 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
     '3. For resonance / nitroethene / curved-arrow structures, record EVERY bond (C=C vs C-C, C=N vs C-N, N=O vs N-O⁻), every formal charge (+, -, ⊕) on the exact atom, and whether any atom violates the octet rule.',
     '4. For Physics/Biology diagrams, record every component, arrow direction, value, and label accurately.',
     userPrompt ? `Low-level OCR hint (often misses rings, double bonds & charges — TRUST YOUR OWN VISUAL INSPECTION OF THE IMAGE OVER THIS HINT): ${userPrompt}` : '',
-    'Output clean plain text in this exact layout:',
-    '<Exact question stem>',
-    'Compounds / Structures (if drawn):',
-    '- <Label or Option>: <Exact IUPAC / structural description including ring type & heteroatom/substituent positions>',
-    'Options:',
-    '(A) ...',
-    '(B) ...',
-    '(C) ...',
-    '(D) ...',
+    includeVisualSolution
+      ? [
+          'Output in TWO tagged blocks:',
+          '[QUESTION_TEXT]',
+          '<Exact question stem + Compounds/Structures with exact IUPAC descriptions + Options (A)-(D)>',
+          '[/QUESTION_TEXT]',
+          '[VISUAL_ANSWER_KEY]',
+          '<While looking directly at the image, verify the exact correct option and brief chemical/physics/biology proof for each option so there is zero ambiguity.>',
+          '[/VISUAL_ANSWER_KEY]',
+        ].join('\n')
+      : [
+          'Output clean plain text in this exact layout:',
+          '<Exact question stem>',
+          'Compounds / Structures (if drawn):',
+          '- <Label or Option>: <Exact IUPAC / structural description including ring type & heteroatom/substituent positions>',
+          'Options:',
+          '(A) ...',
+          '(B) ...',
+          '(C) ...',
+          '(D) ...',
+        ].join('\n'),
   ]
     .filter(Boolean)
     .join('\n');
@@ -2164,6 +2176,7 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   // 1. Try Google Gemini Vision (best for organic structures & scientific diagrams)
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
   if (geminiKey) {
+    let invalidKeyOrPermission = false;
     const callGeminiModel = async (geminiModel, useExtendedConfig = true) => {
       const genCfg = { temperature: 0.0, maxOutputTokens: 4096 };
       if (useExtendedConfig) {
@@ -2178,7 +2191,7 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: 'POST',
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(15000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [
@@ -2207,6 +2220,9 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
         if (resp.status === 400 && useExtendedConfig && /Unknown name|mediaResolution|thinkingConfig/i.test(errTxt)) {
           return await callGeminiModel(geminiModel, false);
         }
+        if ((resp.status === 400 && /API key not valid/i.test(errTxt)) || resp.status === 401 || resp.status === 403) {
+          invalidKeyOrPermission = true;
+        }
         let errMsg = '';
         try {
           errMsg = JSON.parse(errTxt)?.error?.message || '';
@@ -2221,15 +2237,13 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
       ...new Set([
         ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL.trim()] : []),
         'gemini-2.5-flash',
-        'gemini-2.5-pro',
         'gemini-2.0-flash',
-        'gemini-1.5-pro',
-        'gemini-1.5-flash',
-        'gemini-2.5-flash-lite',
+        'gemini-2.5-pro',
       ]),
     ];
 
     for (const geminiModel of geminiModels) {
+      if (invalidKeyOrPermission) break;
       try {
         const extracted = await callGeminiModel(geminiModel);
         if (extracted) return extracted;
@@ -2239,30 +2253,32 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
       }
     }
 
-    // Auto-discover active Gemini models if preset names failed (e.g. deprecated/newer model IDs)
-    try {
-      const listResp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
-        { signal: AbortSignal.timeout(8000) }
-      );
-      if (listResp.ok) {
-        const listData = await listResp.json();
-        const dynamicModels = (listData.models || [])
-          .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-          .map((m) => String(m.name || '').replace(/^models\//, ''))
-          .filter((id) => id && !geminiModels.includes(id) && /gemini/i.test(id) && !/embedding|imagen|veo|tts|audio/i.test(id))
-          .sort((a, b) => (/flash/i.test(b) ? 1 : 0) - (/flash/i.test(a) ? 1 : 0))
-          .slice(0, 3);
-        for (const dynModel of dynamicModels) {
-          try {
-            const extracted = await callGeminiModel(dynModel);
-            if (extracted) return extracted;
-          } catch (err) {
-            providerErrors.push(`Gemini(${dynModel}:${err.message})`);
+    // Auto-discover active Gemini models only if key is valid & preset IDs failed (e.g. model name change)
+    if (!invalidKeyOrPermission) {
+      try {
+        const listResp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`,
+          { signal: AbortSignal.timeout(6000) }
+        );
+        if (listResp.ok) {
+          const listData = await listResp.json();
+          const dynamicModels = (listData.models || [])
+            .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map((m) => String(m.name || '').replace(/^models\//, ''))
+            .filter((id) => id && !geminiModels.includes(id) && /gemini/i.test(id) && !/embedding|imagen|veo|tts|audio|lite/i.test(id))
+            .sort((a, b) => (/flash/i.test(b) ? 1 : 0) - (/flash/i.test(a) ? 1 : 0))
+            .slice(0, 2);
+          for (const dynModel of dynamicModels) {
+            try {
+              const extracted = await callGeminiModel(dynModel);
+              if (extracted) return extracted;
+            } catch (err) {
+              providerErrors.push(`Gemini(${dynModel}:${err.message})`);
+            }
           }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
 
   // 2. Try Groq Vision models (Llama 4 Scout / Maverick if enabled on org)
@@ -2344,6 +2360,24 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   throw new Error(
     `Could not recognise photo/diagram (${providerErrors.join(', ') || 'no Vision API enabled'}). Add GEMINI_API_KEY, enable Llama-4 Vision in Groq, or top up OpenAI credits.`
   );
+}
+
+async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', userPrompt = '' }) {
+  const raw = await _runVisionExtraction({ base64Data, mimeType, userPrompt, includeVisualSolution: false });
+  return raw;
+}
+
+async function extractQuestionAndSolutionFromImage({ base64Data, mimeType = 'image/jpeg', userPrompt = '' }) {
+  const raw = await _runVisionExtraction({ base64Data, mimeType, userPrompt, includeVisualSolution: true });
+  const qMatch = raw.match(/\[QUESTION_TEXT\]([\s\S]*?)\[\/QUESTION_TEXT\]/i);
+  const vMatch = raw.match(/\[VISUAL_ANSWER_KEY\]([\s\S]*?)\[\/VISUAL_ANSWER_KEY\]/i);
+  if (qMatch && qMatch[1].trim()) {
+    return {
+      questionText: qMatch[1].trim(),
+      visualSolution: vMatch ? vMatch[1].trim() : '',
+    };
+  }
+  return { questionText: raw.trim(), visualSolution: '' };
 }
 
 async function transcribeAudio({ buffer, mimeType = 'audio/m4a', filename = 'voice.m4a' }) {
@@ -2568,13 +2602,18 @@ async function extractImageQuestionWithFallback({ base64Data = '', mimeType = 'i
 
   if (cleanB64) {
     try {
-      const extracted = await extractQuestionFromImage({
+      const { questionText, visualSolution } = await extractQuestionAndSolutionFromImage({
         base64Data: cleanB64,
         mimeType,
         userPrompt: ocrHint,
       });
-      if (extracted && extracted.trim().length >= 6) {
-        return { success: true, method: 'vision', text: extracted.trim() };
+      if (questionText && questionText.trim().length >= 6) {
+        return {
+          success: true,
+          method: 'vision',
+          text: questionText.trim(),
+          visual_solution: visualSolution || '',
+        };
       }
     } catch (err) {
       visionErr = err.message || 'Vision unavailable';

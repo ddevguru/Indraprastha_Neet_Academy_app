@@ -45,6 +45,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
   File? _selectedImage;
   String? _selectedImageMime;
+  String? _lastVisionText;
+  String? _lastVisionHint;
 
   List<NaAiSessionItem> _sessionResults = [];
   List<NaAiConversationSummary> _conversations = [];
@@ -154,6 +156,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
     String mode = 'session',
     String? imageBase64,
     String? imageMime,
+    String? visionHint,
   }) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -170,6 +173,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
           studentName: _loggedInName(),
           imageBase64: imageBase64,
           imageMime: imageMime,
+          visionHint: visionHint,
         ),
       ),
     );
@@ -190,6 +194,11 @@ class _NaAiScreenState extends State<NaAiScreen> {
     final imgMime = _selectedImageMime;
     if (q.isEmpty && imgFile == null) return;
 
+    final matchedVisionHint =
+        (preset == null && _lastVisionText != null && q == _lastVisionText && (_lastVisionHint ?? '').isNotEmpty)
+            ? _lastVisionHint
+            : null;
+
     String? imgB64;
     if (imgFile != null && await imgFile.exists()) {
       final bytes = await imgFile.readAsBytes();
@@ -200,6 +209,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
     setState(() {
       _selectedImage = null;
       _selectedImageMime = null;
+      _lastVisionText = null;
+      _lastVisionHint = null;
       _statusHint = null;
     });
 
@@ -209,6 +220,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
       mode: 'doubt',
       imageBase64: imgB64,
       imageMime: imgMime,
+      visionHint: matchedVisionHint,
     );
   }
 
@@ -333,6 +345,7 @@ class _NaAiScreenState extends State<NaAiScreen> {
 
       String finalExtracted = '';
       String extractMethod = 'ocr';
+      String visionHint = '';
       try {
         final res = await _repo.extractImageQuestion(
           imageBase64: imgB64,
@@ -341,34 +354,68 @@ class _NaAiScreenState extends State<NaAiScreen> {
         );
         finalExtracted = res.text;
         extractMethod = res.method;
+        visionHint = res.visualSolution;
       } on NaAiImageExtractException catch (e) {
         if (!mounted) return;
         setState(() {
           _extractingPhotoText = false;
           _selectedImage = null;
           _selectedImageMime = null;
+          _lastVisionText = null;
+          _lastVisionHint = null;
           _statusHint = null;
           _error = e.message;
         });
         return;
-      } catch (_) {
-        // Offline / network fallback only when OCR produced substantial prose text
+      } on TimeoutException {
+        if (!mounted) return;
+        setState(() {
+          _extractingPhotoText = false;
+          _selectedImage = null;
+          _selectedImageMime = null;
+          _lastVisionText = null;
+          _lastVisionHint = null;
+          _statusHint = null;
+          _error = 'Server timeout ho gaya photo extract karte samay. Network check karke dubara upload karein.';
+        });
+        return;
+      } catch (e) {
+        // Offline / socket fallback ONLY for clean non-diagram prose OCR
+        final hasStructureCue = RegExp(
+          r'\b(COOH|NO2|O2N|isomer|acidic strength|contributing structure|following compound|III|II)\b',
+          caseSensitive: false,
+        ).hasMatch(ocrText);
         final wordCount = RegExp(r'[a-zA-Z]{3,}').allMatches(ocrText).length;
-        if (ocrText.length >= 12 && wordCount >= 4) {
+        if (!hasStructureCue && ocrText.length >= 16 && wordCount >= 5) {
           finalExtracted = ocrText;
           extractMethod = 'ocr_offline';
+        } else {
+          if (!mounted) return;
+          setState(() {
+            _extractingPhotoText = false;
+            _selectedImage = null;
+            _selectedImageMime = null;
+            _lastVisionText = null;
+            _lastVisionHint = null;
+            _statusHint = null;
+            _error = 'Photo extract fail hua: ${e.toString().replaceFirst('Exception: ', '')}';
+          });
+          return;
         }
       }
 
       if (!mounted) return;
       if (finalExtracted.length >= 6) {
         final existing = _doubtCtrl.text.trim();
-        _doubtCtrl.text = existing.isEmpty ? finalExtracted : '$existing\n$finalExtracted';
+        final nextText = existing.isEmpty ? finalExtracted : '$existing\n$finalExtracted';
+        _doubtCtrl.text = nextText;
         _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
         setState(() {
           _extractingPhotoText = false;
           _selectedImage = null;
           _selectedImageMime = null;
+          _lastVisionText = nextText.trim();
+          _lastVisionHint = visionHint;
           _error = null;
           _statusHint = extractMethod == 'vision'
               ? 'Vision AI se question & structure extract ho gaya! Review karke Send karein.'
@@ -379,6 +426,8 @@ class _NaAiScreenState extends State<NaAiScreen> {
           _extractingPhotoText = false;
           _selectedImage = null;
           _selectedImageMime = null;
+          _lastVisionText = null;
+          _lastVisionHint = null;
           _statusHint = null;
           _error = 'Photo mein readable text nahi mila ya structure Vision AI ke bina read nahi ho sakta.';
         });

@@ -518,7 +518,7 @@ const SLIDE_DECK_SYSTEM_PROMPT = `You are NA (Indraprastha NEET Academy's person
 You create an interactive, slide-by-slide blackboard lesson that plays like a live personal teacher sitting next to the student.
 
 CRITICAL VOICE & LANGUAGE RULES:
-1. "narration" MUST be strictly in natural, conversational **Indian Hinglish** (Roman script Hindi + English NCERT scientific terms — NO pure-English formal narration, NO Devanagari Hindi script). Speak like an expert Indian NEET teacher — e.g., "Is topic mein hum dekhenge...", "Dhyan se samjho, yahan do bodies opposite direction mein move kar rahi hain...", "Toh Option D bilkul sahi hai.".
+1. "narration" MUST be written on EVERY SINGLE SLIDE (including Slide 1 and the last "summary_check" slide — NEVER omit "narration"!) in natural, conversational **Indian Hinglish** (mix everyday Roman-script Hindi like "dekho", "samjho", "kyunki", "yahan par", "isliye", "matlab", "bilkul sahi" in every sentence with English NCERT scientific terms — NO pure-English textbook prose, NO Devanagari script). Speak like an authentic Indian NEET coach sitting next to the student — e.g., "Is question mein dhyan se dekho, yahan do bodies opposite direction mein move kar rahi hain...", "Toh Option D bilkul sahi answer hai.".
 2. NO GREETING: NEVER say "Good morning", "Good afternoon", "Good evening", "Hi <Name>", "Welcome to my class", or any wishes on Slide 1! Start Slide 1 **DIRECTLY** by diving straight into solving the question or explaining the concept.
 3. Keep slide text, titles, bullets, and equations crisp and clean in **English Scientific Unicode ONLY** (NO LaTeX '$', NO '\\frac', NO '\\text'; use ₀₁₂₃, ⁰¹²³, →, ×, Δ, √, λ, π, α, β, °).
 4. In "narration", ALWAYS write speakable forms for scientific symbols inside Hinglish:
@@ -554,7 +554,7 @@ Each slide MUST follow one of these layouts:
      - "Option Check: Why distractors fail vs why the right option matches exact conditions"
      - "Answer: Option (...) — <clear final justification>"
   3) Also speak the full step-by-step logic + option elimination in Hinglish inside "narration"!
-- "summary_check" (Last Slide ONLY): 3 ultra-crisp NCERT takeaways + 1 quick self-check question, check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide.
+- "summary_check" (Last Slide ONLY): 3 ultra-crisp NCERT takeaways + 1 quick self-check question, AND a 3-sentence warm Indian Hinglish wrap-up in "narration" (recapping the answer & key rule in Hinglish + ending with "Kya aapko yeh concept clearly samajh aaya?"), check_in=true ("Did you understand this topic clearly?"). Ask the check-in question ONLY on the very last slide.
 - WRITTEN BOARD RULE (MANDATORY): Slides 2, 3, 4, 5, and 6 MUST ALWAYS have 2 to 4 written bullet steps in "points" visible on the blackboard so the student sees every derivation/option analysis in writing alongside the voice explanation! In "scene" diagrams, keep coordinates well spaced inside 300x170 so labels and shapes never overlap!
 
 VISUAL DIAGRAM TYPES (ONLY add a diagram on slides where a visual genuinely helps like a textbook — leave "diagram": null when unnecessary! For Biology, use textbook NCERT diagrams instead of generic boxes/ovals):
@@ -1019,7 +1019,10 @@ function _normalizeSlideDeck(rawDeck, { topic, subject, chapter, mode, studentNa
       diagram: diagramObj,
       annotations,
       narration: normalizeScientificSpeech(
-        String(s.narration || '').trim() || `Chalo ${s.title || topic} ko step by step samajhte hain.`
+        String(s.narration || '').trim() ||
+          (points.length > 0
+            ? `Dhyan se dekho: ${points.map((p) => p.text).join('. ')}`
+            : `Chalo ${s.title || topic} ko dhyan se samajhte hain aur iska main concept dekhte hain.`)
       ),
       check_in: {
         enabled: idx === total - 1,
@@ -1130,7 +1133,7 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               { at_progress: 0.58, type: 'note', target: 'point_1_left', color: 'red', text: 'MAIN GOAL' },
               { at_progress: 0.80, type: 'underline', target: 'point_2', color: 'blue' },
             ],
-            narration: `We have three NCERT goals in this topic. First, understanding why negatively charged DNA moves towards the positive anode. Second, and this is our main goal, learning how agarose gel acts like a sieve so smaller fragments move farther. Third, staining with ethidium bromide and extracting DNA by elution.`,
+            narration: `Is slide mein hamare teen NCERT goals hain. Pehla, samajhna ki negatively charged DNA positive anode ki taraf kyun move karta hai. Dusra, aur yeh hamara main goal hai, yeh seekhna ki agarose gel ek chhalni yani sieve ki tarah chhote fragments ko aage kaise bhejta hai. Teesra, ethidium bromide se stain karke elution se DNA alag karna.`,
             check_in: { enabled: false },
           },
           {
@@ -1153,7 +1156,7 @@ function _buildDeterministicFallbackDeck({ topic, subject, chapter, mode, studen
               { at_progress: 0.55, type: 'underline', target: 'point_1', color: 'orange' },
               { at_progress: 0.78, type: 'circle', target: 'point_2', color: 'green' },
             ],
-            narration: `Let us focus on three high-yield NCERT facts. Agarose is a natural polymer extracted from seaweeds, and the smaller the DNA fragment, the farther it moves. Pure DNA cannot be seen in visible light, so we stain it with ethidium bromide and view bright orange bands under UV radiation. Finally, cutting and extracting the DNA band from the gel is called elution. Did you understand this topic clearly?`,
+            narration: `Aaiye teen high-yield NCERT points dekhte hain. Agarose ek natural polymer hai jo seaweeds se milta hai, aur jitna chhota DNA fragment hoga woh utna door jayega. Pure DNA dikhai nahi deta, isliye ethidium bromide se stain karke UV light mein bright orange bands dekhte hain, aur band cut karke nikaalna elution kehlata hai. Kya aapko yeh topic clearly samajh aaya?`,
             check_in: { enabled: true, prompt: 'Did you understand this topic clearly?' },
           },
         ],
@@ -1475,6 +1478,7 @@ async function generateInteractiveSlideDeck(pool, {
   localHour = null,
   language = 'english',
   question = '',
+  visionHint = '',
 }) {
   await ensureSessionTables(pool);
   const effectiveQuery = question || topic;
@@ -1518,6 +1522,7 @@ async function generateInteractiveSlideDeck(pool, {
     inferredSubject ? `Subject: ${inferredSubject}` : '',
     chapter ? `Chapter: ${chapter}` : '',
     `Topic / Question:\n${effectiveQuery}`,
+    visionHint ? `Authoritative Visual Verification (directly observed from uploaded image — DO NOT contradict these structures or answer):\n${visionHint}` : '',
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
     mode === 'doubt'
       ? 'DOUBT SOLVING REQUIREMENT: Solve this EXACT question in COMPLETE detail! STRICT FIDELITY RULE: Use ONLY the exact compounds, IUPAC names, structures, options, and numbers provided in "Topic / Question" above. NEVER substitute a different remembered PYQ from memory (for instance, NEVER swap Cyclohexanecarboxylic acid, Benzoic acid, or Oxane-3/4-carboxylic acid with Acetic acid / CH3COOH / CCl3COOH / Propionic acid even if an exam year like NEET-II 2016 appears!). Break down Given data, exact Formula/Rule, full intermediate substitution/mechanism/proof without skipping steps, AND explain option-by-option why the correct option works and why each wrong option is incorrect!'

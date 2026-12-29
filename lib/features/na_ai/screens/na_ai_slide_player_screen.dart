@@ -30,6 +30,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
     this.studentName = '',
     this.imageBase64,
     this.imageMime,
+    this.visionHint,
   });
 
   final NaAiSlideDeck? initialDeck;
@@ -46,6 +47,7 @@ class NaAiSlidePlayerScreen extends StatefulWidget {
   final String studentName;
   final String? imageBase64;
   final String? imageMime;
+  final String? visionHint;
 
   @override
   State<NaAiSlidePlayerScreen> createState() => _NaAiSlidePlayerScreenState();
@@ -72,6 +74,9 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   bool _backendTtsDisabled = false;
   int _activeSpokenLen = 1;
   bool _ttsSpeaking = false;
+  late final Future<void> _ttsInitFuture;
+  String _selectedTtsLocale = 'en-IN';
+  Map<String, String>? _selectedTtsVoice;
   bool _showCheckIn = false;
   bool _showDoubtBox = false;
   bool _recordingDoubt = false;
@@ -103,7 +108,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
   void initState() {
     super.initState();
     _enterLandscape();
-    _initFallbackTts();
+    _ttsInitFuture = _initFallbackTts();
     if (widget.initialDeck != null && widget.initialDeck!.slides.isNotEmpty) {
       _deck = widget.initialDeck;
       _loading = false;
@@ -157,13 +162,21 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
           if (v is Map) {
             final name = (v['name'] ?? '').toString().toLowerCase();
             final locale = (v['locale'] ?? '').toString().toLowerCase();
-            if (!locale.contains('en-in') && !locale.contains('en_in') && !name.contains('india')) {
+            final isEnIn = locale == 'en-in' || locale == 'en_in';
+            final isHiIn = locale == 'hi-in' || locale == 'hi_in';
+            if (!isEnIn && !isHiIn && !name.contains('india')) {
               continue;
             }
             int sc = 1;
-            if (locale == 'en-in' || locale == 'en_in') sc += 3;
-            if (name.contains('network') || name.contains('neural')) sc += 5;
-            if (name.contains('ene') || name.contains('end') || name.contains('ena') || name.contains('female')) {
+            if (isEnIn) sc += 10;
+            if (isHiIn) sc += 4;
+            // Prefer reliable on-device local Indian voice over flaky network voice that drops back to en-US
+            if (!name.contains('network')) {
+              sc += 6;
+            } else {
+              sc += 2;
+            }
+            if (name.contains('ene') || name.contains('end') || name.contains('ena') || name.contains('hia') || name.contains('female')) {
               sc += 3;
             }
             if (sc > bestScore) {
@@ -176,6 +189,11 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
           }
         }
         if (bestVoice != null) {
+          _selectedTtsVoice = bestVoice;
+          if ((bestVoice['locale'] ?? '').isNotEmpty) {
+            _selectedTtsLocale = bestVoice['locale']!;
+          }
+          await _ttsFallback.setLanguage(_selectedTtsLocale);
           await _ttsFallback.setVoice(bestVoice);
         }
       }
@@ -239,6 +257,7 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
         conversationId: widget.conversationId,
         imageBase64: widget.imageBase64,
         imageMime: widget.imageMime,
+        visionHint: widget.visionHint,
       );
       if (!mounted) return;
       setState(() {
@@ -434,8 +453,13 @@ class _NaAiSlidePlayerScreenState extends State<NaAiSlidePlayerScreen> {
     _ttsSpeaking = true;
 
     try {
+      await _ttsInitFuture;
+      await _ttsFallback.setLanguage(_selectedTtsLocale);
+      if (_selectedTtsVoice != null) {
+        await _ttsFallback.setVoice(_selectedTtsVoice!);
+      }
       await _ttsFallback.setSpeechRate(_ttsRateForSpeed(_playbackSpeed));
-      // Small settle delay after stop() so Android TTS never drops the opening greeting
+      // Small settle delay after stop() so Android TTS never drops the opening words
       await Future.delayed(const Duration(milliseconds: 90));
       if (!mounted || gen != _playGen) return;
       await _ttsFallback.speak(spokenText);

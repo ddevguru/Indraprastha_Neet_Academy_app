@@ -365,10 +365,12 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
       conversation_id = null,
       image_base64 = null,
       image_mime = 'image/jpeg',
+      vision_hint = '',
     } = req.body || {};
 
     let effectiveQuestion = String(question || '').trim();
     let extractedQuestion = null;
+    let effectiveVisionHint = String(vision_hint || '').trim();
     const rawImgB64 = req.file ? req.file.buffer.toString('base64') : image_base64;
     const effectiveMime = req.file ? req.file.mimetype : image_mime;
 
@@ -402,6 +404,7 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
       localHour: local_hour,
       language,
       question: effectiveQuestion,
+      visionHint: effectiveVisionHint,
     });
 
     // Save into conversation history

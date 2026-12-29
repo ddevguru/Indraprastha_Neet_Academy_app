@@ -189,7 +189,7 @@ class NaAiRepository {
     return (data['text'] ?? '').toString().trim();
   }
 
-  Future<({String text, String method})> extractImageQuestion({
+  Future<({String text, String method, String visualSolution})> extractImageQuestion({
     required String imageBase64,
     String imageMime = 'image/jpeg',
     String ocrHint = '',
@@ -204,7 +204,7 @@ class NaAiRepository {
             'ocr_hint': ocrHint,
           }),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 45));
 
     Map<String, dynamic> data = {};
     try {
@@ -228,6 +228,7 @@ class NaAiRepository {
     return (
       text: text,
       method: (data['method'] ?? 'vision').toString(),
+      visualSolution: (data['visual_solution'] ?? '').toString().trim(),
     );
   }
 
@@ -285,6 +286,7 @@ class NaAiRepository {
     int? conversationId,
     String? imageBase64,
     String? imageMime,
+    String? visionHint,
   }) async {
     final payload = <String, dynamic>{
       'topic': topic,
@@ -298,6 +300,7 @@ class NaAiRepository {
       if (conversationId != null) 'conversation_id': conversationId,
       if (imageBase64 != null) 'image_base64': imageBase64,
       if (imageMime != null) 'image_mime': imageMime,
+      if (visionHint != null && visionHint.trim().isNotEmpty) 'vision_hint': visionHint.trim(),
     };
     final res = await http.post(
       Uri.parse('$baseUrl/na-ai/student/session'),
