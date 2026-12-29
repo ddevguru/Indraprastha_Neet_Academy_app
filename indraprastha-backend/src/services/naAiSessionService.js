@@ -1479,16 +1479,23 @@ async function generateInteractiveSlideDeck(pool, {
   await ensureSessionTables(pool);
   const effectiveQuery = question || topic;
   const inferredSubject = _inferNeetSubject(effectiveQuery, subject);
+  const hasExplicitMcqDetails =
+    mode === 'doubt' &&
+    (/\(\s*[A-Da-d1-4]\s*\)/.test(effectiveQuery) ||
+      /Compounds\s*:|Structures\s*:|Options\s*:/i.test(effectiveQuery) ||
+      /(cyclohexane|benzoic|oxane|pyran|phenol|nitrophenol|isomer|nitroethene|cresol|picric)/i.test(effectiveQuery));
 
-  let rawChunks = await hybridRetrieve(pool, {
-    question: effectiveQuery,
-    includeUnpublished: false,
-    limit: 5,
-  });
+  let rawChunks = hasExplicitMcqDetails
+    ? []
+    : await hybridRetrieve(pool, {
+        question: effectiveQuery,
+        includeUnpublished: false,
+        limit: 5,
+      });
 
   // Strictly filter out unrelated / low-score chunks from other subjects or chapters
   const chunks = rawChunks.filter((c) => {
-    const scoreOk = (c.combined_score || 0) >= 0.45;
+    const scoreOk = (c.combined_score || 0) >= 0.55;
     if (!scoreOk) return false;
     if (inferredSubject && c.subject_name) {
       return c.subject_name.toLowerCase() === inferredSubject.toLowerCase();
@@ -1513,7 +1520,7 @@ async function generateInteractiveSlideDeck(pool, {
     `Topic / Question:\n${effectiveQuery}`,
     contextText ? `Grounded Academy / NCERT Context:\n${contextText}` : '',
     mode === 'doubt'
-      ? 'DOUBT SOLVING REQUIREMENT: Solve this exact question in COMPLETE detail! Do NOT waste slides on vague summaries. Break down Given data, exact Formula/Rule, full intermediate substitution/mechanism/proof without skipping steps, AND explain option-by-option why the correct option works and why each wrong option is incorrect!'
+      ? 'DOUBT SOLVING REQUIREMENT: Solve this EXACT question in COMPLETE detail! STRICT FIDELITY RULE: Use ONLY the exact compounds, IUPAC names, structures, options, and numbers provided in "Topic / Question" above. NEVER substitute a different remembered PYQ from memory (for instance, NEVER swap Cyclohexanecarboxylic acid, Benzoic acid, or Oxane-3/4-carboxylic acid with Acetic acid / CH3COOH / CCl3COOH / Propionic acid even if an exam year like NEET-II 2016 appears!). Break down Given data, exact Formula/Rule, full intermediate substitution/mechanism/proof without skipping steps, AND explain option-by-option why the correct option works and why each wrong option is incorrect!'
       : 'Ensure the MCQ slide proves HOW the answer is derived step-by-step and why distractors fail.',
     inferredSubject.toLowerCase() === 'biology'
       ? 'STRICT BIOLOGY RULE: Zero numerical calculation problems, zero arithmetic word problems, zero math equations. Use pure NCERT conceptual teaching and conceptual NEET MCQs ONLY. Show a diagram ONLY where a genuine NCERT textbook diagram fits (use nephron, human_heart, neuron, chloroplast, mitochondria, dna_replication, antibody, plasmid_pbr322, pcr, gel_electrophoresis, or null — NO clunky geometric scene boxes).'

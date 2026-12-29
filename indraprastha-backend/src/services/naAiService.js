@@ -2134,13 +2134,27 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   const dataUrl = `data:${mimeType};base64,${cleanB64}`;
 
   const promptText = [
-    'Transcribe the exact NEET question and ALL options (A)/(B)/(C)/(D) or I/II/III from this image.',
-    'CRITICAL FOR ORGANIC CHEMISTRY STRUCTURES & CYCLIC RINGS (DO NOT JUST COPY COOH/OH LABELS!):',
-    '- Carefully inspect EVERY ring/skeleton drawn in each option/label: count ring carbons, identify heteroatoms (O, N, S) and their exact ring position relative to C1 where the main group (-COOH, -OH, etc.) is attached (e.g., cyclohexane vs 4-oxacyclohexane/oxan-4-yl vs 3-oxacyclohexane/oxan-3-yl; phenol vs p-nitrophenol vs 2,4,6-trinitrophenol vs p-cresol; bicyclic vs tricyclic rings vs double-bond count & exact molecular formula CₙHₘ).',
-    '- Note EVERY formal charge (+, -, ⊕) and lone/double bond (C=C vs C=N⁺, complete vs incomplete octets) for each resonance option (A)-(D).',
-    '- If the image has a Physics/Biology diagram, describe every label, value, and connection accurately.',
-    userPrompt ? `Student / OCR note (verify against the actual image — fix anything OCR missed inside rings): ${userPrompt}` : '',
-    'Return the COMPLETE question text with exact IUPAC / structural breakdown for every option (A)-(D) or I/II/III.',
+    'Transcribe the COMPLETE NEET question, ALL labels (I, II, III, etc.), ALL options (A)/(B)/(C)/(D), and EVERY chemical structure or diagram from this image.',
+    'CRITICAL ORGANIC CHEMISTRY & CYCLIC STRUCTURE RULES (NEVER GUESS OR COLLAPSE INTO GENERIC NAMES):',
+    '1. Look INSIDE every polygon/ring carefully:',
+    '   - 6-membered ring WITH an inner circle OR 3 alternating double bonds attached to -COOH = Benzoic acid (aromatic benzene ring + -COOH). NEVER write just "carboxylic acid" or "acetic acid"!',
+    '   - Plain 6-membered hexagon with NO double bonds inside, NO circle, and NO O/N heteroatom attached to -COOH = Cyclohexanecarboxylic acid (saturated C6H11-COOH). NEVER confuse this with Benzoic acid or Acetic acid (CH3COOH)!',
+    '   - 6-membered saturated ring containing an O heteroatom inside the ring + -COOH: number C1 at the ring carbon attached to -COOH, and count the shortest path around the ring to the O atom (e.g., O at C3 = oxane-3-carboxylic acid / tetrahydropyran-3-carboxylic acid; O at C4 = oxane-4-carboxylic acid / tetrahydropyran-4-carboxylic acid). State the exact heteroatom position clearly!',
+    '   - 6-membered benzene ring (with circle/3 double bonds) + -OH = Phenol; check para/ortho/meta groups carefully (NO2, CH3, Cl, etc., e.g. 4-nitrophenol, 2,4,6-trinitrophenol / picric acid, 4-methylphenol / p-cresol).',
+    '   - ONLY write "Acetic acid" or "CH3COOH" if CH3COOH / CH3-COOH is literally printed with NO ring!',
+    '2. Count vertices, bridges, and double bonds accurately for cyclic/bicyclic/tricyclic/polycyclic structures, and compute exact molecular formula CₙHₘ where needed (e.g., isomer questions).',
+    '3. For resonance / nitroethene / curved-arrow structures, record EVERY bond (C=C vs C-C, C=N vs C-N, N=O vs N-O⁻), every formal charge (+, -, ⊕) on the exact atom, and whether any atom violates the octet rule.',
+    '4. For Physics/Biology diagrams, record every component, arrow direction, value, and label accurately.',
+    userPrompt ? `Low-level OCR hint (often misses rings, double bonds & charges — TRUST YOUR OWN VISUAL INSPECTION OF THE IMAGE OVER THIS HINT): ${userPrompt}` : '',
+    'Output clean plain text in this exact layout:',
+    '<Exact question stem>',
+    'Compounds / Structures (if drawn):',
+    '- <Label or Option>: <Exact IUPAC / structural description including ring type & heteroatom/substituent positions>',
+    'Options:',
+    '(A) ...',
+    '(B) ...',
+    '(C) ...',
+    '(D) ...',
   ]
     .filter(Boolean)
     .join('\n');
@@ -2150,12 +2164,21 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   // 1. Try Google Gemini Vision (best for organic structures & scientific diagrams)
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
   if (geminiKey) {
-    const callGeminiModel = async (geminiModel) => {
+    const callGeminiModel = async (geminiModel, useExtendedConfig = true) => {
+      const genCfg = { temperature: 0.0, maxOutputTokens: 4096 };
+      if (useExtendedConfig) {
+        if (/gemini-2\.(5|0)/i.test(geminiModel)) {
+          genCfg.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+        }
+        if (/gemini-2\.5-(flash|pro)/i.test(geminiModel) && !/lite/i.test(geminiModel)) {
+          genCfg.thinkingConfig = { thinkingBudget: 1024 };
+        }
+      }
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: 'POST',
-          signal: AbortSignal.timeout(22000),
+          signal: AbortSignal.timeout(25000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [
@@ -2166,7 +2189,7 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
                 ],
               },
             ],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 2500 },
+            generationConfig: genCfg,
           }),
         }
       );
@@ -2181,6 +2204,9 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
         providerErrors.push(`Gemini(${geminiModel}:empty_response)`);
       } else {
         const errTxt = await resp.text().catch(() => '');
+        if (resp.status === 400 && useExtendedConfig && /Unknown name|mediaResolution|thinkingConfig/i.test(errTxt)) {
+          return await callGeminiModel(geminiModel, false);
+        }
         let errMsg = '';
         try {
           errMsg = JSON.parse(errTxt)?.error?.message || '';
@@ -2195,9 +2221,11 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
       ...new Set([
         ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL.trim()] : []),
         'gemini-2.5-flash',
-        'gemini-2.5-flash-lite',
+        'gemini-2.5-pro',
         'gemini-2.0-flash',
+        'gemini-1.5-pro',
         'gemini-1.5-flash',
+        'gemini-2.5-flash-lite',
       ]),
     ];
 
@@ -2432,8 +2460,8 @@ function detectIncompleteStructureOcr(ocrText) {
       raw
     );
   const acidStrengthCompoundStem =
-    /\b(acidic strength|basic strength|most acidic|most basic|least acidic|stability order)\b/i.test(raw) &&
-    /\b(carboxylic acids|compound|compounds|following)\b/i.test(raw);
+    /\b(acidic strength|basic strength|most acidic|most basic|least acidic|pka|pkb|stability order)\b/i.test(raw) &&
+    (/\b(acids?|carboxylic|compound|compounds|following|order)\b/i.test(raw) || raw.match(/\b(?:I|II|III|IV)\b/g)?.length >= 2);
 
   // Check if options compare labels like I, II, III (without defining their IUPAC names)
   const comparesRomanLabels =
