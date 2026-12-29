@@ -2134,12 +2134,13 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   const dataUrl = `data:${mimeType};base64,${cleanB64}`;
 
   const promptText = [
-    'Transcribe the exact NEET question and all MCQ options (A)/(B)/(C)/(D) or (1)/(2)/(3)/(4) from this image.',
-    'CRITICAL FOR ORGANIC CHEMISTRY & DIAGRAMS:',
-    '- If the image contains organic chemistry structures (benzene rings, cyclic rings, functional groups, double/triple bonds, wedges/dashes, stereochemistry, reaction arrows with reagents), write their exact IUPAC names, molecular formulas, substituents/positions, and full reaction scheme in clear plain text (Unicode subscripts/superscripts).',
-    '- If the image contains a Biology/Physics diagram (circuit, lens, vector, graph, anatomical/cellular/plasmid diagram), describe all labels, values, connections, and directions accurately so it can be solved step by step.',
-    userPrompt ? `Student note: ${userPrompt}` : '',
-    'Return ONLY the complete question text plus structural/diagram description.',
+    'Transcribe the exact NEET question and ALL options (A)/(B)/(C)/(D) or I/II/III from this image.',
+    'CRITICAL FOR ORGANIC CHEMISTRY STRUCTURES & CYCLIC RINGS (DO NOT JUST COPY COOH/OH LABELS!):',
+    '- Carefully inspect EVERY ring/skeleton drawn in each option/label: count ring carbons, identify heteroatoms (O, N, S) and their exact ring position relative to C1 where the main group (-COOH, -OH, etc.) is attached (e.g., cyclohexane vs 4-oxacyclohexane/oxan-4-yl vs 3-oxacyclohexane/oxan-3-yl; phenol vs p-nitrophenol vs 2,4,6-trinitrophenol vs p-cresol; bicyclic vs tricyclic rings vs double-bond count & exact molecular formula CₙHₘ).',
+    '- Note EVERY formal charge (+, -, ⊕) and lone/double bond (C=C vs C=N⁺, complete vs incomplete octets) for each resonance option (A)-(D).',
+    '- If the image has a Physics/Biology diagram, describe every label, value, and connection accurately.',
+    userPrompt ? `Student / OCR note (verify against the actual image — fix anything OCR missed inside rings): ${userPrompt}` : '',
+    'Return the COMPLETE question text with exact IUPAC / structural breakdown for every option (A)-(D) or I/II/III.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -2149,38 +2150,45 @@ async function extractQuestionFromImage({ base64Data, mimeType = 'image/jpeg', u
   // 1. Try Google Gemini Vision (best for organic structures & scientific diagrams)
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
   if (geminiKey) {
-    const geminiModel = (process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim();
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: promptText },
-                  { inline_data: { mime_type: mimeType || 'image/jpeg', data: cleanB64 } },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 1200 },
-          }),
+    const geminiModels = [
+      ...new Set([
+        (process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim(),
+        'gemini-2.0-flash',
+      ]),
+    ];
+    for (const geminiModel of geminiModels) {
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: promptText },
+                    { inline_data: { mime_type: mimeType || 'image/jpeg', data: cleanB64 } },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 1400 },
+            }),
+          }
+        );
+        if (resp.ok) {
+          const data = await resp.json();
+          const extracted = String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          if (extracted) return extracted;
+        } else {
+          const errTxt = await resp.text().catch(() => '');
+          console.warn('[NAAI_GEMINI_VISION_WARN]', geminiModel, resp.status, errTxt.slice(0, 200));
+          providerErrors.push(`Gemini(${geminiModel}:${resp.status})`);
         }
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        const extracted = String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-        if (extracted) return extracted;
-      } else {
-        const errTxt = await resp.text().catch(() => '');
-        console.warn('[NAAI_GEMINI_VISION_WARN]', resp.status, errTxt.slice(0, 200));
-        providerErrors.push(`Gemini(${resp.status})`);
+      } catch (err) {
+        console.warn('[NAAI_GEMINI_VISION_ERR]', geminiModel, err.message);
+        providerErrors.push(`Gemini(${geminiModel}:${err.message})`);
       }
-    } catch (err) {
-      console.warn('[NAAI_GEMINI_VISION_ERR]', err.message);
-      providerErrors.push(`Gemini(${err.message})`);
     }
   }
 

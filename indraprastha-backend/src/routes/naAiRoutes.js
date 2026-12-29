@@ -206,19 +206,12 @@ router.post('/student/chat', userAuth, upload.single('image'), async (req, res) 
     const effectiveMime = req.file ? req.file.mimetype : image_mime;
 
     if (rawImgB64) {
-      try {
-        extractedQuestion = await extractQuestionFromImage({
-          base64Data: rawImgB64,
-          mimeType: effectiveMime || 'image/jpeg',
-          userPrompt: effectiveQuestion,
-        });
-        effectiveQuestion = effectiveQuestion
-          ? `${effectiveQuestion}\n\n[Question from Uploaded Image]:\n${extractedQuestion}`
-          : extractedQuestion;
-      } catch (visionErr) {
-        if (!effectiveQuestion) throw visionErr;
-        console.warn('[NAAI_VISION_SKIP]', visionErr.message);
-      }
+      extractedQuestion = await extractQuestionFromImage({
+        base64Data: rawImgB64,
+        mimeType: effectiveMime || 'image/jpeg',
+        userPrompt: effectiveQuestion,
+      });
+      effectiveQuestion = extractedQuestion || effectiveQuestion;
     }
 
     if (!effectiveQuestion) {
@@ -352,19 +345,12 @@ router.post('/student/session', userAuth, upload.single('image'), async (req, re
     const effectiveMime = req.file ? req.file.mimetype : image_mime;
 
     if (rawImgB64) {
-      try {
-        extractedQuestion = await extractQuestionFromImage({
-          base64Data: rawImgB64,
-          mimeType: effectiveMime || 'image/jpeg',
-          userPrompt: effectiveQuestion,
-        });
-        effectiveQuestion = effectiveQuestion
-          ? `${effectiveQuestion}\n\n[Question from Uploaded Image]:\n${extractedQuestion}`
-          : extractedQuestion;
-      } catch (visionErr) {
-        if (!effectiveQuestion) throw visionErr;
-        console.warn('[NAAI_VISION_SKIP]', visionErr.message);
-      }
+      extractedQuestion = await extractQuestionFromImage({
+        base64Data: rawImgB64,
+        mimeType: effectiveMime || 'image/jpeg',
+        userPrompt: effectiveQuestion,
+      });
+      effectiveQuestion = extractedQuestion || effectiveQuestion;
     }
 
     let effectiveTopic = String(topic || '').trim();

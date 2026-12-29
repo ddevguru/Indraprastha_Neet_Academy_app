@@ -256,19 +256,16 @@ class _NaAiScreenState extends State<NaAiScreen> {
         _doubtCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _doubtCtrl.text.length));
         setState(() {
           _extractingPhotoText = false;
-          _selectedImage = null;
-          _selectedImageMime = null;
-          _statusHint = 'Photo converted to text. Check & tap Send!';
+          _selectedImage = File(picked.path);
+          _selectedImageMime = mime;
+          _statusHint = 'Photo attached (keeps structures & diagrams). Tap × on thumbnail if text-only.';
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo converted to question text! Review or tap Solve Live.')),
-        );
       } else {
         setState(() {
           _extractingPhotoText = false;
           _selectedImage = File(picked.path);
           _selectedImageMime = mime;
-          _statusHint = 'Could not detect clear printed text — retake sharper photo or type details above.';
+          _statusHint = 'Photo attached — diagram/structure will be read when you tap Solve Live.';
         });
       }
     } catch (e) {
