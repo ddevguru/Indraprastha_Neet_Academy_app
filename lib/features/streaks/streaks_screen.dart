@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/app_tokens.dart';
+import '../../core/network/resilient_http_client.dart';
 import '../../core/providers/app_state.dart';
 import '../../core/constants/api_constants.dart';
 
@@ -39,10 +39,12 @@ class _StreaksScreenState extends ConsumerState<StreaksScreen> {
       final url = '$baseUrl/streaks/current';
       print('📊 STREAKS: Fetching from $url with token: ${token.isNotEmpty}');
 
-      final response = await http.get(
+      final response = await ResilientHttpClient.instance.get(
         Uri.parse(url),
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 10));
+        timeout: const Duration(seconds: 14),
+        retries: 2,
+      );
 
       print('📊 STREAKS: Response status: ${response.statusCode}');
       print('📊 STREAKS: Response body: ${response.body}');
@@ -78,10 +80,12 @@ class _StreaksScreenState extends ConsumerState<StreaksScreen> {
       final token = _getAuthToken();
       final url = '$baseUrl/streaks/months';
 
-      final response = await http.get(
+      final response = await ResilientHttpClient.instance.get(
         Uri.parse(url),
         headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {},
-      ).timeout(const Duration(seconds: 10));
+        timeout: const Duration(seconds: 14),
+        retries: 2,
+      );
 
 
       if (response.statusCode == 200) {
@@ -119,10 +123,12 @@ class _StreaksScreenState extends ConsumerState<StreaksScreen> {
       final token = _getAuthToken();
       final url = '$baseUrl/streaks/monthly/$month/$year';
 
-      final response = await http.get(
+      final response = await ResilientHttpClient.instance.get(
         Uri.parse(url),
         headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {},
-      ).timeout(const Duration(seconds: 8));
+        timeout: const Duration(seconds: 14),
+        retries: 2,
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -155,10 +161,12 @@ class _StreaksScreenState extends ConsumerState<StreaksScreen> {
   Future<Map<String, dynamic>> _fetchActivityDetails(String date) async {
     try {
       final token = _getAuthToken();
-      final response = await http.get(
+      final response = await ResilientHttpClient.instance.get(
         Uri.parse('$baseUrl/streaks/day/$date'),
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 10));
+        timeout: const Duration(seconds: 14),
+        retries: 1,
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

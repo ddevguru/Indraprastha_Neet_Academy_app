@@ -4,10 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/access/content_access.dart';
+import '../../core/network/resilient_http_client.dart';
 import '../../core/providers/app_state.dart';
 import '../../core/services/completed_attempt_store.dart';
 import '../../core/services/incorrect_pdf_service.dart';
@@ -717,7 +717,7 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
       final prefs = ref.read(sharedPreferencesProvider);
       final token = prefs.getString('auth_token') ?? '';
 
-      await http.post(
+      await ResilientHttpClient.instance.post(
         Uri.parse('$baseUrl/streaks/log-activity'),
         headers: {
           'Authorization': 'Bearer $token',
@@ -733,7 +733,8 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
             'accuracy': accuracy.toStringAsFixed(1),
           },
         }),
-      ).timeout(const Duration(seconds: 5));
+        timeout: const Duration(seconds: 10),
+      );
     } catch (e) {
       // Silently fail - activity logging is non-critical
     }

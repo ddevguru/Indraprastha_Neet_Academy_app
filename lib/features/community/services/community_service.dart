@@ -3,10 +3,11 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../models/community_models.dart';
 
 class CommunityService {
-  CommunityService({http.Client? client}) : _client = client ?? http.Client();
+  CommunityService({http.Client? client}) : _client = client ?? ResilientHttpClient.instance.client;
 
   final http.Client _client;
 
@@ -30,7 +31,12 @@ class CommunityService {
   Future<List<CommunitySubject>> fetchSubjects() async {
     final url = Uri.parse('$baseUrl/community/subjects');
     final headers = await _authHeaders(jsonBody: false);
-    final res = await _client.get(url, headers: headers);
+    final res = await ResilientHttpClient.instance.get(
+      url,
+      headers: headers,
+      timeout: const Duration(seconds: 16),
+      retries: 2,
+    );
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final body = jsonDecode(res.body);
@@ -50,7 +56,12 @@ class CommunityService {
 
     final url = Uri.parse(uriStr);
     final headers = await _authHeaders(jsonBody: false);
-    final res = await _client.get(url, headers: headers);
+    final res = await ResilientHttpClient.instance.get(
+      url,
+      headers: headers,
+      timeout: const Duration(seconds: 16),
+      retries: 2,
+    );
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final body = jsonDecode(res.body);
@@ -133,8 +144,8 @@ class CommunityService {
       ),
     );
 
-    final streamedRes = await req.send();
-    final res = await http.Response.fromStream(streamedRes);
+    final streamedRes = await req.send().timeout(const Duration(seconds: 35));
+    final res = await http.Response.fromStream(streamedRes).timeout(const Duration(seconds: 20));
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final body = jsonDecode(res.body);

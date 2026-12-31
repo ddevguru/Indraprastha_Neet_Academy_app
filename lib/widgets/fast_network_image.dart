@@ -1,10 +1,12 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/network/resilient_http_client.dart';
 import '../core/utils/drive_image_url.dart';
 import '../theme/app_tokens.dart';
 import 'zoomable_image_viewer.dart';
@@ -52,7 +54,25 @@ class FastNetworkImage extends StatefulWidget {
 }
 
 class _FastNetworkImageState extends State<FastNetworkImage> {
-  static final Map<String, Uint8List> _memoryCache = {};
+  // Bounded LRU RAM cache (<= 30 images / <= 10 MB) to prevent OOM on 2-3 GB budget phones.
+  static final LinkedHashMap<String, Uint8List> _memoryCache = LinkedHashMap();
+  static int _memoryCacheBytes = 0;
+  static const int _maxCacheEntries = 30;
+  static const int _maxCacheBytes = 10 * 1024 * 1024;
+  static final BaseCacheManager _diskCache = DefaultCacheManager();
+
+  static void _putMemoryCache(String key, Uint8List bytes) {
+    if (bytes.length > 2 * 1024 * 1024) return; // Don't pin huge single bitmaps in RAM cache
+    final existing = _memoryCache.remove(key);
+    if (existing != null) _memoryCacheBytes -= existing.length;
+    _memoryCache[key] = bytes;
+    _memoryCacheBytes += bytes.length;
+    while (_memoryCache.length > _maxCacheEntries || _memoryCacheBytes > _maxCacheBytes) {
+      final oldestKey = _memoryCache.keys.first;
+      final removed = _memoryCache.remove(oldestKey);
+      if (removed != null) _memoryCacheBytes -= removed.length;
+    }
+  }
 
   SharedPreferences? _prefs;
   int _fallbackStep = 0;
@@ -92,6 +112,25 @@ class _FastNetworkImageState extends State<FastNetworkImage> {
       return;
     }
 
+    // Check persistent disk cache first so images still open on slow/offline hotspot
+    try {
+      final fileInfo = await _diskCache.getFileFromCache(resolved);
+      if (fileInfo != null && await fileInfo.file.exists()) {
+        final diskBytes = await fileInfo.file.readAsBytes();
+        if (diskBytes.isNotEmpty) {
+          _putMemoryCache(resolved, diskBytes);
+          if (mounted) {
+            setState(() {
+              _bytes = diskBytes;
+              _loading = false;
+              _failed = false;
+            });
+          }
+          return;
+        }
+      }
+    } catch (_) {}
+
     if (mounted) {
       setState(() {
         _loading = true;
@@ -113,15 +152,23 @@ class _FastNetworkImageState extends State<FastNetworkImage> {
         } catch (_) {}
       }
 
-      final response = await http
-          .get(Uri.parse(resolved), headers: headers.isEmpty ? null : headers)
-          .timeout(const Duration(seconds: 15));
+      final response = await ResilientHttpClient.instance.get(
+        Uri.parse(resolved),
+        headers: headers.isEmpty ? null : headers,
+        timeout: const Duration(seconds: 20),
+        retries: 1,
+      );
 
       final contentType = response.headers['content-type'] ?? '';
       if (response.statusCode == 200 &&
           response.bodyBytes.isNotEmpty &&
           (contentType.contains('image') || !contentType.contains('json'))) {
-        _memoryCache[resolved] = response.bodyBytes;
+        _putMemoryCache(resolved, response.bodyBytes);
+        unawaited(() async {
+          try {
+            await _diskCache.putFile(resolved, response.bodyBytes);
+          } catch (_) {}
+        }());
         if (mounted) {
           setState(() {
             _bytes = response.bodyBytes;
@@ -155,6 +202,7 @@ class _FastNetworkImageState extends State<FastNetworkImage> {
       height: widget.height,
       width: widget.width,
       fit: widget.fit,
+      cacheWidth: widget.thumbWidth.clamp(320, 900),
       gaplessPlayback: true,
       errorBuilder: (_, __, ___) => _errorBox(),
     );
@@ -378,9 +426,17 @@ Future<void> warmImageCacheUrls(
     if (resolved.isEmpty || !seen.add(resolved)) continue;
     try {
       if (isApiImageUrl(resolved)) {
-        final res = await http.get(Uri.parse(resolved), headers: headers.isEmpty ? null : headers);
+        final res = await ResilientHttpClient.instance.get(
+          Uri.parse(resolved),
+          headers: headers.isEmpty ? null : headers,
+          timeout: const Duration(seconds: 12),
+          retries: 1,
+        );
         if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-          _FastNetworkImageState._memoryCache[resolved] = res.bodyBytes;
+          _FastNetworkImageState._putMemoryCache(resolved, res.bodyBytes);
+          try {
+            await _FastNetworkImageState._diskCache.putFile(resolved, res.bodyBytes);
+          } catch (_) {}
         }
       } else {
         await DefaultCacheManager().getSingleFile(resolved);

@@ -104,8 +104,12 @@ class AuthBloc extends Cubit<AuthState> {
       final latestUser = await _repository.fetchMe(token);
       await _repository.saveSession(token: token, user: latestUser);
       emit(state.copyWith(user: latestUser));
-    } catch (_) {
-      await logout();
+    } catch (e) {
+      // Only log out when token is actually invalid/revoked (401/403).
+      // Keep the user logged in smoothly on slow/offline hotspot timeouts!
+      if (e is AuthException && e.isUnauthorized) {
+        await logout();
+      }
     }
   }
 

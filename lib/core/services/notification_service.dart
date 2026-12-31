@@ -102,10 +102,10 @@ class NotificationService {
 
   Future<void> uploadToken() async {
     try {
-      final token = await _messaging.getToken();
+      final token = await _messaging.getToken().timeout(const Duration(seconds: 6));
       if (token != null && token.isNotEmpty) {
         final repo = ContentRepository(prefs: _prefs);
-        await repo.registerFcmToken(token);
+        await repo.registerFcmToken(token).timeout(const Duration(seconds: 8));
       }
     } catch (e) {
       if (kDebugMode) debugPrint('[FCM] token upload error: $e');

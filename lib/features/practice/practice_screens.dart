@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/access/content_access.dart';
+import '../../core/network/resilient_http_client.dart';
 import '../../core/providers/app_state.dart';
 import '../../core/services/attempt_draft_store.dart';
 import '../../core/services/completed_attempt_store.dart';
@@ -765,7 +764,7 @@ class _PracticeAttemptScreenState extends ConsumerState<PracticeAttemptScreen> {
       final prefs = ref.read(sharedPreferencesProvider);
       final token = prefs.getString('auth_token') ?? '';
 
-      final response = await http.post(
+      final response = await ResilientHttpClient.instance.post(
         Uri.parse('$baseUrl/streaks/log-activity'),
         headers: {
           'Authorization': 'Bearer $token',
@@ -780,7 +779,8 @@ class _PracticeAttemptScreenState extends ConsumerState<PracticeAttemptScreen> {
             'accuracy': (_correctCount / totalQuestions * 100).toStringAsFixed(1),
           },
         }),
-      ).timeout(const Duration(seconds: 5));
+        timeout: const Duration(seconds: 10),
+      );
 
       if (response.statusCode == 200) {
         print('✅ Activity logged successfully');
@@ -885,10 +885,12 @@ class _PracticeAttemptScreenState extends ConsumerState<PracticeAttemptScreen> {
       final prefs = ref.read(sharedPreferencesProvider);
       final token = prefs.getString('auth_token') ?? '';
 
-      final response = await http.get(
-        Uri.parse('https://api.indraprasthaneetacademy.com/api/analytics/practice-set/${widget.setId}/options'),
+      final response = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl/analytics/practice-set/${widget.setId}/options'),
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 10));
+        timeout: const Duration(seconds: 12),
+        retries: 1,
+      );
 
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

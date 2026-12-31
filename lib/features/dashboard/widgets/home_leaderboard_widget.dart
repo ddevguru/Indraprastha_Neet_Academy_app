@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../../../core/providers/app_state.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/app_widgets.dart';
@@ -26,6 +26,8 @@ class _HomeLeaderboardWidgetState extends ConsumerState<HomeLeaderboardWidget> {
   }
 
   Future<Map<String, dynamic>> _loadPreviewData() async {
+    const cacheKey = 'cached_home_leaderboard_preview_v1';
+    final prefs = ref.read(sharedPreferencesProvider);
     final authRepo = ref.read(authRepositoryProvider);
     final token = authRepo.token ?? '';
     final headers = {
@@ -34,9 +36,12 @@ class _HomeLeaderboardWidgetState extends ConsumerState<HomeLeaderboardWidget> {
     };
 
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/leaderboard?filter=overall'), headers: headers)
-          .timeout(const Duration(seconds: 4));
+      final res = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl/leaderboard?filter=overall'),
+        headers: headers,
+        timeout: const Duration(seconds: 12),
+        retries: 1,
+      );
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -48,14 +53,23 @@ class _HomeLeaderboardWidgetState extends ConsumerState<HomeLeaderboardWidget> {
             : null;
         final total = (data['totalParticipants'] as num?)?.toInt() ?? list.length;
 
-        return {
+        final result = <String, dynamic>{
           'topName': list.isNotEmpty ? (list[0]['name']?.toString() ?? 'Topper') : 'Aarav Sharma',
           'topPoints': list.isNotEmpty ? (list[0]['points'] ?? 3420) : 3420,
           'myRank': myRank != null ? myRank['rank'] : null,
           'total': total > 0 ? total : 250,
         };
+        prefs.setString(cacheKey, jsonEncode(result)).catchError((_) => false);
+        return result;
       }
     } catch (_) {}
+
+    final cachedRaw = prefs.getString(cacheKey);
+    if (cachedRaw != null && cachedRaw.isNotEmpty) {
+      try {
+        return Map<String, dynamic>.from(jsonDecode(cachedRaw) as Map);
+      } catch (_) {}
+    }
 
     return {
       'topName': 'Aarav Sharma',

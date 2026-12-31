@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../../../core/providers/app_state.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/app_widgets.dart';
@@ -35,9 +35,12 @@ class _WeeklyStreakWidgetState extends ConsumerState<WeeklyStreakWidget> {
 
     // 1. Fetch current streak summary
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/streaks/current'), headers: headers)
-          .timeout(const Duration(seconds: 5));
+      final res = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl/streaks/current'),
+        headers: headers,
+        timeout: const Duration(seconds: 12),
+        retries: 1,
+      );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         currentStreak = (data['currentStreak'] as num?)?.toInt() ?? 0;
@@ -67,9 +70,12 @@ class _WeeklyStreakWidgetState extends ConsumerState<WeeklyStreakWidget> {
       final monthStr = parts[0];
       final yearStr = parts[1];
       try {
-        final res = await http
-            .get(Uri.parse('$baseUrl/streaks/monthly/$monthStr/$yearStr'), headers: headers)
-            .timeout(const Duration(seconds: 5));
+        final res = await ResilientHttpClient.instance.get(
+          Uri.parse('$baseUrl/streaks/monthly/$monthStr/$yearStr'),
+          headers: headers,
+          timeout: const Duration(seconds: 12),
+          retries: 1,
+        );
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
           data.forEach((dayKey, val) {

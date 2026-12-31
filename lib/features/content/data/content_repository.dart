@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../../../models/daily_mcq_item.dart';
 import '../../practice/pyq_chapters_seed.dart';
 
@@ -13,14 +14,14 @@ class ContentRepository {
   ContentRepository({
     http.Client? client,
     SharedPreferences? prefs,
-  })  : _client = client ?? _sharedClient,
+  })  : _client = client ?? ResilientHttpClient.instance.client,
         _prefs = prefs;
 
   final http.Client _client;
   final SharedPreferences? _prefs;
-  static final http.Client _sharedClient = http.Client();
   static final Map<String, ({DateTime at, Map<String, dynamic> data})> _cache = {};
   static const Duration _cacheTtl = Duration(minutes: 5);
+  static const String _diskCachePrefix = 'content_disk_cache_v1::';
 
   static void clearCache() => _cache.clear();
 
@@ -57,31 +58,31 @@ class ContentRepository {
       {
         'id': 1,
         'title': 'NEET 2026/2027 Rank Booster',
-        'image_url': 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200&auto=format&fit=crop&q=80',
+        'image_url': 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=720&auto=format&fit=crop&q=65',
         'target_link': '',
       },
       {
         'id': 2,
         'title': 'Biology NCERT Line-by-Line',
-        'image_url': 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80',
+        'image_url': 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=720&auto=format&fit=crop&q=65',
         'target_link': '',
       },
       {
         'id': 3,
         'title': 'Full Syllabus Mock Test Series',
-        'image_url': 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=1200&auto=format&fit=crop&q=80',
+        'image_url': 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=720&auto=format&fit=crop&q=65',
         'target_link': '',
       },
       {
         'id': 4,
         'title': 'Physics & Chemistry Formula Sheets',
-        'image_url': 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1200&auto=format&fit=crop&q=80',
+        'image_url': 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=720&auto=format&fit=crop&q=65',
         'target_link': '',
       },
       {
         'id': 5,
         'title': 'Daily Revision & Target Practice',
-        'image_url': 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80',
+        'image_url': 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=720&auto=format&fit=crop&q=65',
         'target_link': '',
       },
     ];
@@ -669,6 +670,30 @@ class ContentRepository {
     return '$path?$query';
   }
 
+  bool _shouldPersistPath(String path) =>
+      path.startsWith('/content/') &&
+      !path.contains('/notifications') &&
+      !path.contains('/fcm-token');
+
+  void _writeDiskCache(String path, String rawBody) {
+    if (_prefs == null || !_shouldPersistPath(path) || rawBody.length > 450000) return;
+    try {
+      unawaited(_prefs.setString('$_diskCachePrefix$path', rawBody));
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _readDiskCache(String path) {
+    if (_prefs == null || !_shouldPersistPath(path)) return null;
+    try {
+      final raw = _prefs.getString('$_diskCachePrefix$path');
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map<String, dynamic>> _get(
     String path, {
     bool bypassCache = false,
@@ -683,17 +708,37 @@ class ContentRepository {
     if (!bypassCache && cached != null && now.difference(cached.at) <= _cacheTtl) {
       return cached.data;
     }
-    final response = await _client.get(
-      Uri.parse('$baseUrl$path'),
-      headers: {'Authorization': 'Bearer $token'},
-    );
-    final body = response.body.isEmpty
-        ? <String, dynamic>{}
-        : jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _cache[cacheKey] = (at: now, data: body);
-      return body;
+
+    final isHeavyQuestions = path.contains('/questions') || path.contains('/pyqs');
+    final timeout = isHeavyQuestions ? const Duration(seconds: 24) : const Duration(seconds: 14);
+
+    try {
+      final response = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl$path'),
+        headers: {'Authorization': 'Bearer $token'},
+        timeout: timeout,
+        retries: 2,
+      );
+      final body = response.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _cache[cacheKey] = (at: now, data: body);
+        if (response.body.isNotEmpty) {
+          _writeDiskCache(path, response.body);
+        }
+        return body;
+      }
+      if (cached != null) return cached.data;
+      final diskStale = _readDiskCache(path);
+      if (diskStale != null) return diskStale;
+      throw Exception(body['error']?.toString() ?? 'Failed request');
+    } catch (e) {
+      // On slow/offline hotspot failures, seamlessly serve last cached memory or disk payload
+      if (cached != null) return cached.data;
+      final diskStale = _readDiskCache(path);
+      if (diskStale != null) return diskStale;
+      rethrow;
     }
-    throw Exception(body['error']?.toString() ?? 'Failed request');
   }
 }

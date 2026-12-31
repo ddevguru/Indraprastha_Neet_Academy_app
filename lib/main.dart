@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +16,13 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Keep decoded image cache bounded for 2GB-4GB budget Android phones
+  PaintingBinding.instance.imageCache.maximumSize = 55;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 32 << 20; // 32 MB
+
+  // Prevent Google Fonts from competing for bandwidth on slow hotspots at startup
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -24,23 +33,20 @@ Future<void> main() async {
     ),
   );
 
-  await GoogleFonts.pendingFonts([
-    GoogleFonts.notoSansDevanagari(),
-    GoogleFonts.plusJakartaSans(),
-  ]);
-
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    ).timeout(const Duration(seconds: 8));
+    FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+  } catch (_) {}
 
   final prefs = await SharedPreferences.getInstance();
 
-  // Notification init runs after Firebase — errors are swallowed so the
-  // app still launches even if google-services.json is missing in dev.
+  // Notification init runs non-blocking after core binding so slow/offline
+  // networks never stall app launch on splash screen.
   try {
     NotificationService.initializeService(prefs);
-    await NotificationService.instance.initialize();
+    unawaited(NotificationService.instance.initialize().catchError((_) {}));
   } catch (_) {}
 
   runApp(

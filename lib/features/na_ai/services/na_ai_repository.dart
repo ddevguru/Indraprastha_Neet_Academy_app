@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../models/na_ai_models.dart';
 
 class NaAiImageExtractException implements Exception {
@@ -32,25 +34,45 @@ class NaAiRepository {
   }
 
   Future<List<NaAiSubject>> fetchSubjects() async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/na-ai/student/curriculum/subjects'),
-      headers: await _headers(),
-    );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    const cacheKey = 'na_ai_cached_subjects_v1';
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final res = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl/na-ai/student/curriculum/subjects'),
+        headers: await _headers(),
+        timeout: const Duration(seconds: 16),
+        retries: 2,
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        unawaited(prefs.setString(cacheKey, res.body));
+        final data = jsonDecode(res.body);
+        final list = data['subjects'] as List? ?? [];
+        return list
+            .whereType<Map>()
+            .map((e) => NaAiSubject.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
       throw Exception('Failed to load subjects (${res.statusCode})');
+    } catch (e) {
+      final raw = prefs.getString(cacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final data = jsonDecode(raw);
+        final list = data['subjects'] as List? ?? [];
+        return list
+            .whereType<Map>()
+            .map((e) => NaAiSubject.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+      rethrow;
     }
-    final data = jsonDecode(res.body);
-    final list = data['subjects'] as List? ?? [];
-    return list
-        .whereType<Map>()
-        .map((e) => NaAiSubject.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
   }
 
   Future<List<NaAiClass>> fetchClasses(int subjectId) async {
-    final res = await http.get(
+    final res = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/na-ai/student/curriculum/classes?subject_id=$subjectId'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 16),
+      retries: 2,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to load classes (${res.statusCode})');
@@ -67,9 +89,11 @@ class NaAiRepository {
     final q = classId != null
         ? 'subject_id=$subjectId&class_id=$classId'
         : 'subject_id=$subjectId';
-    final res = await http.get(
+    final res = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/na-ai/student/curriculum/chapters?$q'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 16),
+      retries: 2,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to load chapters (${res.statusCode})');
@@ -83,9 +107,11 @@ class NaAiRepository {
   }
 
   Future<List<NaAiConversationSummary>> fetchConversations() async {
-    final res = await http.get(
+    final res = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/na-ai/student/conversations'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 14),
+      retries: 1,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to load conversations (${res.statusCode})');
@@ -99,9 +125,11 @@ class NaAiRepository {
   }
 
   Future<List<NaAiConversationMessage>> fetchConversationMessages(int convId) async {
-    final res = await http.get(
+    final res = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/na-ai/student/conversations/$convId'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 16),
+      retries: 2,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to load conversation (${res.statusCode})');
@@ -115,9 +143,10 @@ class NaAiRepository {
   }
 
   Future<void> deleteConversation(int convId) async {
-    final res = await http.delete(
+    final res = await ResilientHttpClient.instance.delete(
       Uri.parse('$baseUrl/na-ai/student/conversations/$convId'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 14),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to delete conversation');
@@ -144,10 +173,11 @@ class NaAiRepository {
       if (imageBase64 != null) 'image_base64': imageBase64,
       if (imageMime != null) 'image_mime': imageMime,
     };
-    final res = await http.post(
+    final res = await ResilientHttpClient.instance.post(
       Uri.parse('$baseUrl/na-ai/student/chat'),
       headers: await _headers(),
       body: jsonEncode(payload),
+      timeout: const Duration(seconds: 30),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       String msg = 'Failed to generate NA AI lesson (${res.statusCode})';
@@ -194,17 +224,16 @@ class NaAiRepository {
     String imageMime = 'image/jpeg',
     String ocrHint = '',
   }) async {
-    final res = await http
-        .post(
-          Uri.parse('$baseUrl/na-ai/student/extract-image'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'image_base64': imageBase64,
-            'image_mime': imageMime,
-            'ocr_hint': ocrHint,
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
+    final res = await ResilientHttpClient.instance.post(
+      Uri.parse('$baseUrl/na-ai/student/extract-image'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'image_base64': imageBase64,
+        'image_mime': imageMime,
+        'ocr_hint': ocrHint,
+      }),
+      timeout: const Duration(seconds: 45),
+    );
 
     Map<String, dynamic> data = {};
     try {
@@ -233,35 +262,56 @@ class NaAiRepository {
   }
 
   Future<void> submitFeedback({required int rating, String comment = ''}) async {
-    await http.post(
+    await ResilientHttpClient.instance.post(
       Uri.parse('$baseUrl/na-ai/student/feedback'),
       headers: await _headers(),
       body: jsonEncode({'rating': rating, 'comment': comment}),
+      timeout: const Duration(seconds: 12),
     );
   }
 
   // ==================== JEET AI INTERACTIVE SESSION APIs ====================
 
   Future<List<NaAiCourse>> fetchCourseCatalog() async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/na-ai/student/catalog'),
-      headers: await _headers(),
-    );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('Failed to load AI courses (${res.statusCode})');
+    const cacheKey = 'na_ai_cached_catalog_v1';
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final res = await ResilientHttpClient.instance.get(
+        Uri.parse('$baseUrl/na-ai/student/catalog'),
+        headers: await _headers(),
+        timeout: const Duration(seconds: 16),
+        retries: 2,
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('Failed to load AI courses (${res.statusCode})');
+      }
+      unawaited(prefs.setString(cacheKey, res.body));
+      final data = jsonDecode(res.body);
+      final list = data['courses'] as List? ?? [];
+      return list
+          .whereType<Map>()
+          .map((e) => NaAiCourse.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      final raw = prefs.getString(cacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final data = jsonDecode(raw);
+        final list = data['courses'] as List? ?? [];
+        return list
+            .whereType<Map>()
+            .map((e) => NaAiCourse.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+      rethrow;
     }
-    final data = jsonDecode(res.body);
-    final list = data['courses'] as List? ?? [];
-    return list
-        .whereType<Map>()
-        .map((e) => NaAiCourse.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
   }
 
   Future<List<NaAiSessionItem>> searchSessions(String query) async {
-    final res = await http.get(
+    final res = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/na-ai/student/sessions/search?q=${Uri.encodeQueryComponent(query)}'),
       headers: await _headers(),
+      timeout: const Duration(seconds: 14),
+      retries: 1,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Failed to search AI sessions (${res.statusCode})');
@@ -302,10 +352,11 @@ class NaAiRepository {
       if (imageMime != null) 'image_mime': imageMime,
       if (visionHint != null && visionHint.trim().isNotEmpty) 'vision_hint': visionHint.trim(),
     };
-    final res = await http.post(
+    final res = await ResilientHttpClient.instance.post(
       Uri.parse('$baseUrl/na-ai/student/session'),
       headers: await _headers(),
       body: jsonEncode(payload),
+      timeout: const Duration(seconds: 38),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       String msg = 'Failed to prepare lesson (${res.statusCode})';
@@ -382,13 +433,12 @@ class NaAiRepository {
 
   Future<Uint8List?> fetchTtsAudioBytes(String text, {String voice = 'coral'}) async {
     try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/na-ai/student/tts'),
-            headers: await _headers(),
-            body: jsonEncode({'text': text, 'voice': voice}),
-          )
-          .timeout(const Duration(seconds: 24));
+      final res = await ResilientHttpClient.instance.post(
+        Uri.parse('$baseUrl/na-ai/student/tts'),
+        headers: await _headers(),
+        body: jsonEncode({'text': text, 'voice': voice}),
+        timeout: const Duration(seconds: 24),
+      );
       if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
         return res.bodyBytes;
       }

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/network/resilient_http_client.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../models/app_models.dart';
 
@@ -12,7 +13,7 @@ class AuthRepository {
     required SharedPreferences prefs,
     http.Client? client,
   })  : _prefs = prefs,
-        _client = client ?? http.Client();
+        _client = client ?? ResilientHttpClient.instance.client;
 
   static const _tokenKey = 'auth_token';
   static const _userKey = 'auth_user';
@@ -59,11 +60,13 @@ class AuthRepository {
 
   /// Verifies Firebase ID token on backend — returns whether user is new.
   Future<Map<String, dynamic>> verifyFirebaseToken(String idToken) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/auth/verify-firebase-token'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'idToken': idToken}),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/auth/verify-firebase-token'),
+          headers: {'Content-Type': 'application/json', 'Accept-Encoding': 'gzip'},
+          body: jsonEncode({'idToken': idToken}),
+        )
+        .timeout(const Duration(seconds: 15));
     return _decodeResponse(response);
   }
 
@@ -72,11 +75,13 @@ class AuthRepository {
     required String phone,
     required String password,
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'phone': phone, 'password': password}),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/auth/login'),
+          headers: {'Content-Type': 'application/json', 'Accept-Encoding': 'gzip'},
+          body: jsonEncode({'phone': phone, 'password': password}),
+        )
+        .timeout(const Duration(seconds: 15));
     return _decodeResponse(response);
   }
 
@@ -85,14 +90,16 @@ class AuthRepository {
     required String idToken,
     required String newPassword,
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/auth/reset-password'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'idToken': idToken,
-        'newPassword': newPassword,
-      }),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/auth/reset-password'),
+          headers: {'Content-Type': 'application/json', 'Accept-Encoding': 'gzip'},
+          body: jsonEncode({
+            'idToken': idToken,
+            'newPassword': newPassword,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
     return _decodeResponse(response);
   }
 
@@ -105,23 +112,29 @@ class AuthRepository {
     required String courseCategory,
     String preferredLanguage = 'English',
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/auth/complete-signup'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'idToken': idToken,
-        'fullName': fullName,
-        'password': password,
-        'batchId': batchId,
-        'courseCategory': courseCategory,
-        'preferredLanguage': preferredLanguage,
-      }),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/auth/complete-signup'),
+          headers: {'Content-Type': 'application/json', 'Accept-Encoding': 'gzip'},
+          body: jsonEncode({
+            'idToken': idToken,
+            'fullName': fullName,
+            'password': password,
+            'batchId': batchId,
+            'courseCategory': courseCategory,
+            'preferredLanguage': preferredLanguage,
+          }),
+        )
+        .timeout(const Duration(seconds: 18));
     return _decodeResponse(response);
   }
 
   Future<List<BatchOption>> fetchBatches() async {
-    final response = await _client.get(Uri.parse('$baseUrl/auth/batches'));
+    final response = await ResilientHttpClient.instance.get(
+      Uri.parse('$baseUrl/auth/batches'),
+      timeout: const Duration(seconds: 14),
+      retries: 2,
+    );
     final data = _decodeResponse(response);
     final batches = List<Map<String, dynamic>>.from(
       data['batches'] as List<dynamic>,
@@ -181,20 +194,23 @@ class AuthRepository {
   }
 
   Future<AppUser> fetchMe(String token) async {
-    final response = await _client.get(
+    final response = await ResilientHttpClient.instance.get(
       Uri.parse('$baseUrl/auth/me'),
       headers: {'Authorization': 'Bearer $token'},
+      timeout: const Duration(seconds: 12),
+      retries: 1,
     );
     final data = _decodeResponse(response);
     return AppUser.fromJson(data['user'] as Map<String, dynamic>);
   }
 
   Map<String, dynamic> _decodeResponse(http.Response response) {
+    final unauth = response.statusCode == 401 || response.statusCode == 403;
     if (response.body.isEmpty) {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return <String, dynamic>{};
       }
-      throw AuthException('Server error (${response.statusCode})');
+      throw AuthException('Server error (${response.statusCode})', isUnauthorized: unauth);
     }
 
     // If response is HTML (nginx error page), give a clear message
@@ -202,6 +218,7 @@ class AuthRepository {
     if (body.startsWith('<')) {
       throw AuthException(
         'Server unavailable (${response.statusCode}). Please try again.',
+        isUnauthorized: unauth,
       );
     }
 
@@ -209,19 +226,23 @@ class AuthRepository {
     try {
       jsonBody = jsonDecode(body) as Map<String, dynamic>;
     } catch (_) {
-      throw AuthException('Unexpected server response. Please try again.');
+      throw AuthException('Unexpected server response. Please try again.', isUnauthorized: unauth);
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return jsonBody;
     }
-    throw AuthException(jsonBody['error']?.toString() ?? 'Something went wrong');
+    throw AuthException(
+      jsonBody['error']?.toString() ?? 'Something went wrong',
+      isUnauthorized: unauth,
+    );
   }
 }
 
 class AuthException implements Exception {
-  AuthException(this.message);
+  AuthException(this.message, {this.isUnauthorized = false});
   final String message;
+  final bool isUnauthorized;
   @override
   String toString() => message;
 }

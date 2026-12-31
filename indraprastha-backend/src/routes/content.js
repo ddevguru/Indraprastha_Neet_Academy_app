@@ -59,7 +59,7 @@ function fetchUrlBuffer(url, redirectCount = 0) {
       reject(new Error('Too many redirects'));
       return;
     }
-    https
+    const req = https
       .get(url, { headers: { 'User-Agent': 'Indraprastha-ImageProxy/1.0' } }, (response) => {
         if (
           response.statusCode >= 300 &&
@@ -85,6 +85,7 @@ function fetchUrlBuffer(url, redirectCount = 0) {
         });
       })
       .on('error', reject);
+    req.setTimeout(12000, () => req.destroy(new Error('Image fetch timeout')));
   });
 }
 
@@ -298,6 +299,10 @@ router.get('/images/:fileId', userAuth, async (req, res) => {
       payload = { buffer, contentType: 'image/jpeg' };
     }
 
+    if (imageByteCache.size >= 150) {
+      const oldest = imageByteCache.keys().next().value;
+      imageByteCache.delete(oldest);
+    }
     imageByteCache.set(cacheKey, {
       buffer: payload.buffer,
       contentType: payload.contentType,

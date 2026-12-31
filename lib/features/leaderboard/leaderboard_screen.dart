@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../core/constants/api_constants.dart';
+import '../../core/network/resilient_http_client.dart';
 import '../../core/providers/app_state.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/app_widgets.dart';
@@ -33,20 +34,24 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
       _loading = true;
     });
 
+    final cacheKey = 'leaderboard_screen_cache_v1_$_selectedFilter';
+    final prefs = ref.read(sharedPreferencesProvider);
     try {
-      final prefs = ref.read(sharedPreferencesProvider);
       final token = prefs.getString('auth_token') ?? '';
 
       final uri = Uri.parse('$baseUrl/leaderboard?filter=$_selectedFilter');
-      final response = await http.get(
+      final response = await ResilientHttpClient.instance.get(
         uri,
         headers: {
           if (token.isNotEmpty) 'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
         },
-      ).timeout(const Duration(seconds: 10));
+        timeout: const Duration(seconds: 14),
+        retries: 2,
+      );
 
       if (response.statusCode == 200) {
+        unawaited(prefs.setString(cacheKey, response.body));
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final list = (data['leaderboard'] as List? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
@@ -68,6 +73,27 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
       }
       throw Exception('Server responded with ${response.statusCode}');
     } catch (_) {
+      final cachedRaw = prefs.getString(cacheKey);
+      if (cachedRaw != null && cachedRaw.isNotEmpty) {
+        try {
+          final data = jsonDecode(cachedRaw) as Map<String, dynamic>;
+          final list = (data['leaderboard'] as List? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          final myRankData = data['myRank'] is Map
+              ? Map<String, dynamic>.from(data['myRank'] as Map)
+              : null;
+          if (mounted) {
+            setState(() {
+              _leaderboard = list;
+              _myRank = myRankData;
+              _totalParticipants = (data['totalParticipants'] as num?)?.toInt() ?? list.length;
+              _loading = false;
+            });
+            return;
+          }
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           _loadFallbackData();

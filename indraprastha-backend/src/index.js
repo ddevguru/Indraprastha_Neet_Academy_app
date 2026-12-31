@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const zlib = require('zlib');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env'), override: true });
 const { ensureDatabaseSchema, loadRuntimeConfigFromDb } = require('./db');
@@ -12,6 +13,38 @@ const { logError: gcpLogError, logInfo: gcpLogInfo } = require('./services/gcp_l
 
 const app = express();
 app.set('trust proxy', 1);
+
+// Lightweight gzip response compression for slow mobile/hotspot networks (shrinks JSON by ~80%)
+app.use((req, res, next) => {
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (!/\bgzip\b/i.test(acceptEnc) || req.method === 'HEAD') return next();
+  const origJson = res.json.bind(res);
+  res.json = (payload) => {
+    if (res.headersSent) return origJson(payload);
+    let raw;
+    try {
+      raw = JSON.stringify(payload);
+    } catch (_) {
+      return origJson(payload);
+    }
+    const buf = Buffer.from(raw, 'utf8');
+    if (buf.length < 1024) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(buf);
+    }
+    return zlib.gzip(buf, { level: 6 }, (err, gz) => {
+      if (err || !gz || res.headersSent) {
+        return origJson(payload);
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Length', gz.length);
+      return res.send(gz);
+    });
+  };
+  next();
+});
 const allowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
